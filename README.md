@@ -1,7 +1,7 @@
 # Photera
 
 <p align="center">
-  <img src="Images/Sponza%20Render%203.png" alt="Caustix Render" width="100%" />
+  <img src="Images/Sponza%20Render%203.png" alt="Photera Render" width="100%" />
 </p>
 
 **Photera** is a high-performance GPU path tracer built for physically based global illumination and materials, aiming to produce cinematic stills and animations.
@@ -39,12 +39,12 @@ Photera is written from scratch using Unity Compute and Image Effect shaders.
 ## Gallery
 
 <p align="center">
-  <img src="Images/Image%20Sequence_014_0180.png" alt="Caustix Render" width="100%" /><br />
-  <img src="Images/Screenshot%202026-12-05%20033050.png" alt="Caustix Render" width="100%" /><br />
-  <img src="Images/Screenshot%202026-09-03%20214102.png" alt="Caustix Render" width="100%" /><br />
-  <img src="Images/Screenshot%202026-11-26%20004342.png" alt="Caustix Render" width="100%" /><br />
-  <img src="Images/Screenshot%202026-12-07%20183446.png" alt="Caustix Render" width="100%" /><br />
-  <img src="Images/Screenshot%202026-11-25%20205959.png" alt="Caustix Render" width="100%" />
+  <img src="Images/Image%20Sequence_014_0180.png" alt="Photera Render" width="100%" /><br />
+  <img src="Images/Screenshot%202026-12-05%20033050.png" alt="Photera Render" width="100%" /><br />
+  <img src="Images/Screenshot%202026-09-03%20214102.png" alt="Photera Render" width="100%" /><br />
+  <img src="Images/Screenshot%202026-11-26%20004342.png" alt="Photera Render" width="100%" /><br />
+  <img src="Images/Screenshot%202026-12-07%20183446.png" alt="Photera Render" width="100%" /><br />
+  <img src="Images/Screenshot%202026-11-25%20205959.png" alt="Photera Render" width="100%" />
 </p>
 
 ## References
