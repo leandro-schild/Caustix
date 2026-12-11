@@ -19,9 +19,10 @@
 
 ## To Do List
 - Fixing Crashes
-- Light Tree based Multiple Importance Sampling with Light
+- Light Tree based MIS
 - Adaptive Light Tree Splitting
 - Object Instancing
+- Bidirectional Path Tracing
 - A more sophisticated BTDF
 - Generalized Participating Media
 - Generalized Subsurface Scattering 
@@ -32,12 +33,12 @@
 <p align="center">
 	<img src="Images/Image Sequence_014_0180.png" alt="Caustix Render" width="100%" />
 <p align="center">
-	<img src="Images/Screenshot 2026-09-03 214102.png" alt="Caustix Render" width="100%" />
+	<img src="Images/Screenshot 2026-12-05 033050.png" alt="Caustix Render" width="100%" />
 <p align="center">
-	<img src="Images/Screenshot 2026-11-25 205959.png" alt="Caustix Render" width="100%" />
+	<img src="Images/Screenshot 2026-09-03 214102.png" alt="Caustix Render" width="100%" />
 <p align="center">
 	<img src="Images/Screenshot 2026-11-26 004342.png" alt="Caustix Render" width="100%" />
 <p align="center">
-	<img src="Images/Screenshot 2026-12-05 033050.png" alt="Caustix Render" width="100%" />
+	<img src="Images/Screenshot 2026-11-25 205959.png" alt="Caustix Render" width="100%" />
 <p align="center">
 	<img src="Images/Screenshot 2026-12-07 183446.png" alt="Caustix Render" width="100%" />
