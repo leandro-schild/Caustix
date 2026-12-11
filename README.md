@@ -49,7 +49,9 @@ Photera is written from scratch using Unity Compute and Image Effect shaders.
 
 ## References
 
-Test scenes shown in the gallery are sourced from the [McGuire Computer Graphics Archive](https://casual-effects.com/data/).
+**Scenes/Models:**
+- [McGuire Computer Graphics Archive](https://casual-effects.com/data/).
+- [SketchFab: Alfa Romeo](https://sketchfab.com/3d-models/ac-alfa-romeo-155-v6-ti-free-9ddd7288e623478685443145e0705cdf)
 
 **Papers:**
 - **Light Tree:** Estevez, A., & Kulla, C. (2018). *Importance Sampling of Many Lights with Adaptive Tree Splitting*. [PDF](https://fpsunflower.github.io/ckulla/data/many-lights-hpg2018.pdf)
