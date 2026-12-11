@@ -44,4 +44,14 @@
 	<img src="Images/Screenshot 2026-11-25 205959.png" alt="Caustix Render" width="100%" />
 
 ## References
-- **Light Tree (ATS):** Based on (https://fpsunflower.github.io/ckulla/data/many-lights-hpg2018.pdf) - Alejandro Conty Estevez, Christopher Kulla
+- **Light Tree (ATS):** [Alejandro Conty Estevez and Christopher Kulla. 2018] Importance Sampling of Many Lights with Adaptive Tree Splitting
+- **Ray-Triangle Intersection:** [Möller & Trumbore 1997] Fast, Minimum Storage Ray-Triangle Intersection. JGT. 1997
+- **Multiple Importance Sampling** [Eric Veach and Leonidas J. Guibas] Optimally Combining Sampling Techniques for Monte Carlo Rendering#
+- **Burley (2012)** — *Physically-Based Shading at Disney* (SIGGRAPH Course Notes). [PDF](https://media.disneyanimation.com/uploads/production/publication_asset/48/asset/s2012_pbs_disney_brdf_notes_v3.pdf)
+- **Burley (2015)** — *Extending the Disney BRDF to a BSDF with Integrated Subsurface Scattering* (SIGGRAPH Course Notes). [PDF](https://blog.selfshadow.com/publications/s2015-shading-course/burley/s2015_pbs_disney_bsdf_notes.pdf)
+- **Estevez & Kulla (2017)** — *Production Friendly Microfacet Sheen BRDF*. [PDF](https://aconty.com/pdf/s2017_pbs_imageworks_sheen.pdf)
+- **Walter et al. (2007)** — *Microfacet Models for Refraction through Rough Surfaces* (EGSR). [DOI / Link](https://www.cs.cornell.edu/~srm/publications/EGSR07-btdf.pdf)
+- **Schlick (1994)** — *An Inexpensive BRDF Model for Physically-Based Rendering* (*Computer Graphics Forum*).
+
+## License
+This project is licensed under MIT license
