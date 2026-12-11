@@ -226,11 +226,11 @@ void LightRay(inout Ray ray, float3 geoNormal, float3 shadingNormal, float rayMi
             float materialPDFSquared = materialPDF * materialPDF;
             float lightRayWeight = lightPDFSquared / (materialPDFSquared + lightPDFSquared);
             
-            //ray.radiance += ray.throughput * bsdf * max(dot(shadingNormal, lightRay.direction), 0.0001) / lightPDF * lightSourceMaterial.emissionColor * relativeLightSourceEmission * lightRayWeight * lightSourceMaterial.relativeEmissionStrength;
+            ray.radiance += ray.throughput * bsdf * max(dot(shadingNormal, lightRay.direction), 0.0001) / lightPDF * lightSourceMaterial.emissionColor * relativeLightSourceEmission * lightRayWeight * lightSourceMaterial.relativeEmissionStrength;
         }
         else
         {
-            //ray.radiance += ray.throughput * bsdf * max(dot(shadingNormal, lightRay.direction), 0.0001) / lightPDF * lightSourceMaterial.emissionColor * relativeLightSourceEmission * lightSourceMaterial.relativeEmissionStrength;
+            ray.radiance += ray.throughput * bsdf * max(dot(shadingNormal, lightRay.direction), 0.0001) / lightPDF * lightSourceMaterial.emissionColor * relativeLightSourceEmission * lightSourceMaterial.relativeEmissionStrength;
         }
         //ray.radiance += ray.throughput * bsdf * max(dot(shadingNormal, lightRay.direction), 0.0001) / lightPDF * lightSourceMaterial.baseDiffuseColor * relativeLightSourceEmission * lightRayWeight * lightSourceMaterial.relativeEmissionStrength;
         //ray.radiance += ray.throughput * bsdf * max(dot(shadingNormal, lightRay.direction), 0.0001) / lightPDF * lightSourceMaterial.baseDiffuseColor * relativeLightSourceEmission * lightSourceMaterial.relativeEmissionStrength;

@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0390954baccac9f4b8a2e78a6ab4f1ce, type: 3}
   m_Name: Bistro Night
   m_EditorClassIdentifier: Assembly-CSharp::MainSettings
-  accumulateFrames: 0
+  accumulateFrames: 1
   antiAliasing: 1
   numSamplesPerFrame: 1
   numMaxRayBounces: 4
@@ -34,12 +34,12 @@ MonoBehaviour:
   thinSurfaces: 1
   chlorophyllTint: {x: 0.5, y: 0.5, z: 1.5}
   raySurfaceOffset: 0.0005
-  lightTreeMIS: 1
-  maxNormalMapResolution: 0
+  lightTreeMIS: 0
+  maxNormalMapResolution: 5
   maxDisplacementMapResolution: 0
-  maxBaseSpecularColorMapResolution: 0
-  maxBaseDiffuseColorMapResolution: 0
-  maxEmissionColorMapResolution: 0
+  maxBaseSpecularColorMapResolution: 5
+  maxBaseDiffuseColorMapResolution: 5
+  maxEmissionColorMapResolution: 5
   skyboxTexture: {fileID: 2800000, guid: 895898af7f7bd704d903694bae23048a, type: 3}
   relativeSkyboxIntensity: 0
   skyboxRotation: -89.16
@@ -69,7 +69,7 @@ MonoBehaviour:
   specularFireFlyLuminanceSigma: 150
   specularRoughnessSigma: 155
   specularBlurSigma: 2
-  brightness: 10
+  brightness: 1
   toneMapping: 1
   bloom1: 1
   bloomIntensity1: 0.01

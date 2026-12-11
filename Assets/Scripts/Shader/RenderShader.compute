@@ -388,9 +388,9 @@ bool BounceRay(inout Ray ray, int triangleIndex, float3 geoNormal, float3 baryce
     }
 
     //light source hit
-    /*if (material.relativeEmissionStrength != 0 && any(material.emissionColor > 0) && relativeLightSourceEmission != 0 && (nonTransparentIndex == 0 || lightTreeMIS))
+    if (material.relativeEmissionStrength != 0 && any(material.emissionColor > 0) && relativeLightSourceEmission != 0 && (nonTransparentIndex == 0 || lightTreeMIS))
     {
-        LightNode node = lightNodes[object.rootLightNodeIndex];
+        /*LightNode node = lightNodes[object.rootLightNodeIndex];
         int binaryPath = binaryPaths[triangleIndex];
     
         if ((binaryPath << 0))
@@ -401,10 +401,10 @@ bool BounceRay(inout Ray ray, int triangleIndex, float3 geoNormal, float3 baryce
         {
             ray.radiance = float3(0, 0, 0);
         }
-        return true;
+        return true;*/
             
         //calculate material ray weight
-        float materialRayWeight = 1;
+        /*float materialRayWeight = 1;
         if (lightRays && nonTransparentIndex != 0)
         {
             //create light ray
@@ -527,7 +527,7 @@ bool BounceRay(inout Ray ray, int triangleIndex, float3 geoNormal, float3 baryce
 
             float lastMaterialPDFSquared = lastMaterialPDF * lastMaterialPDF;
             materialRayWeight = lastMaterialPDFSquared / (lastMaterialPDFSquared + lightPDFSquared);
-        }
+        }*/
         
         //ray.radiance += ray.throughput * material.emissionColor * relativeLightSourceEmission * materialRayWeight * material.relativeEmissionStrength;
 
@@ -541,7 +541,7 @@ bool BounceRay(inout Ray ray, int triangleIndex, float3 geoNormal, float3 baryce
         }
         
         return false;
-    }*/
+    }
     
         
     if (samplingMethod <= 3)
