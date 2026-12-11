@@ -39,6 +39,9 @@
 <p align="center">
 	<img src="Images/Screenshot 2026-11-26 004342.png" alt="Caustix Render" width="100%" />
 <p align="center">
-	<img src="Images/Screenshot 2026-11-25 205959.png" alt="Caustix Render" width="100%" />
-<p align="center">
 	<img src="Images/Screenshot 2026-12-07 183446.png" alt="Caustix Render" width="100%" />
+<p align="center">
+	<img src="Images/Screenshot 2026-11-25 205959.png" alt="Caustix Render" width="100%" />
+
+## References
+- [Light Tree (ATS)]: (https://fpsunflower.github.io/ckulla/data/many-lights-hpg2018.pdf) - Alejandro Conty Estevez, Christopher Kulla
