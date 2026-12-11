@@ -19,7 +19,7 @@ Caustix utilizes Unity's Compute- and Image Effect Shaders and is written from s
 - Spline Camera Path Rendering
 - Spatiotemporal Filter
 
-## To Do List
+## To Do List / Goals for the Future
 - Fixing Crashes
 - Light Tree based MIS
 - Adaptive Light Tree Splitting
@@ -48,6 +48,9 @@ Caustix utilizes Unity's Compute- and Image Effect Shaders and is written from s
 	<img src="Images/Screenshot 2026-11-25 205959.png" alt="Caustix Render" width="100%" />
 
 ## References
+The **Scenes** presented in the Images can be found here: https://casual-effects.com/data/
+
+**Papers:**
 - **Light Tree (ATS):** [Estevez, A., & Kulla, C. (2018)] Importance Sampling of Many Lights with Adaptive Tree Splitting. [PDF](https://fpsunflower.github.io/ckulla/data/many-lights-hpg2018.pdf)
 - **Ray-Triangle Intersection:** [Möller, T., & Trumbore, B. (1997)] Fast, Minimum Storage Ray-Triangle Intersection. JGT. 1997. [PDF](https://dl.acm.org/doi/epdf/10.1145/1198555.1198746)
 - **Multiple Importance Sampling:** [Veach, E., & Guibas, L. J. (1995)] Optimally Combining Sampling Techniques for Monte Carlo Rendering. [PDF](https://www.cs.jhu.edu/~misha/ReadingSeminar/Papers/Veach95.pdf)
@@ -58,8 +61,6 @@ Caustix utilizes Unity's Compute- and Image Effect Shaders and is written from s
 - **Diffuse BRDF:** [Burley (2015)] Physically-Based Shading at Disney (SIGGRAPH Course Notes). [PDF](https://media.disneyanimation.com/uploads/production/publication_asset/48/asset/s2012_pbs_disney_brdf_notes_v3.pdf)
 - **Spatial Filter:** [Dammertz, H., Sewtz, J., Hanika, H., & Lensch, H. P. A. (2010)]: Edge-Avoiding À-Trous Wavelet Transform for fast Global Illumination Filtering (High-Performance Graphics / HPG 2010). [PDF](https://jo.dreggn.org/home/2010_atrous.pdf)
 
-The Scenes presented in the Images can be found here: https://casual-effects.com/data/
-
 
 ## License
-This project is licensed under MIT license
+This project is licensed under **MIT license**
