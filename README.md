@@ -4,7 +4,8 @@
 	<img src="Images/Sponza Render 3.png" alt="Caustix Render" width="100%" />
 
 **Caustix** is a high-performance GPU path tracer built for physically based global illumination, physically based materials, and meant to provide cinematic images and videos. 
-\n Caustix utilizes Unity's Compute- and Image Effect Shaders and is written from scratch.
+
+Caustix utilizes Unity's Compute- and Image Effect Shaders and is written from scratch.
 
 > **Note:** Caustix is currently in active development (WIP) — the latest build may and will occasionally crash
 
