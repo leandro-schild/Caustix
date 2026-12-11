@@ -1,0 +1,109 @@
+using UnityEngine;
+using UnityEditor;
+using NaughtyAttributes;
+using NUnit.Framework;
+using System.Collections.Generic;
+using System.Linq;
+
+public class BVHPrecompute : MonoBehaviour
+{
+    public BVHData savedBVHData;
+    public int numNodes;
+    public int numTriangles;
+    public string objectFolderName;
+
+    [Header("BVH Generation Options")]
+    public int numSAHTestsPerAxis = 4;
+    [Header("Mesh Options")]
+    public bool reverseVAxis = false;
+    [Button("Precompute BVH")]
+    public void PrecomputeBVH()
+    {
+        if (savedBVHData == null)
+        {
+            List<Vector3> vertices = new List<Vector3>();
+            List<int> meshTriangles = new List<int>();
+
+            //compute mesh lists
+            //loop through children
+            MeshRenderer[] meshRenderers = transform.gameObject.GetComponentsInChildren<MeshRenderer>();
+
+            foreach (var meshRenderer in meshRenderers)
+            {
+                GameObject gameObject = meshRenderer.gameObject;
+
+                if (gameObject.activeInHierarchy)
+                {
+                    Mesh mesh = gameObject.GetComponent<MeshFilter>().sharedMesh;
+
+                    //update mesh lists
+                    UpdateMeshLists(mesh, ref vertices, ref meshTriangles, gameObject, transform.gameObject);
+                }
+            }
+
+            //compute BVH
+            BVHManager.numSAHTestsPerAxis = numSAHTestsPerAxis;
+            BVHManager.BVH(vertices.ToArray(), meshTriangles.ToArray());
+            
+            numNodes = BVHManager.nodes.Count;
+            numTriangles = BVHManager.triangleIndices.Length;
+
+            //save BVH data
+            savedBVHData = ScriptableObject.CreateInstance<BVHData>();
+
+            savedBVHData.nodes = BVHManager.nodes;
+            savedBVHData.triangleIndices = BVHManager.triangleIndices;
+            savedBVHData.localToWorldMatrix = transform.localToWorldMatrix;
+
+            string path = $"Assets/Precomputing/Precomputed BVH Data/{transform.gameObject.name} BVH Data.asset";
+            AssetDatabase.CreateAsset(savedBVHData, path);
+
+            EditorUtility.SetDirty(savedBVHData);
+            AssetDatabase.SaveAssets();
+
+            Debug.Log($"Saved BVH Data for {transform.gameObject.name}");
+        }
+        else
+        {
+            Debug.Log("Object Already contains BVH Data");
+        }
+    }
+    private void UpdateMeshLists(Mesh mesh, ref List<Vector3> vertices, ref List<int> meshTriangles, GameObject childGameObject, GameObject parentGameObject)
+    {
+        //vertices
+        int firstVertex = vertices.Count;
+        Vector3[] localVertices = mesh.vertices;
+        for (int i = 0; i < localVertices.Length; i++)
+        {
+            Vector3 globalVertex = childGameObject.transform.TransformPoint(localVertices[i]);
+            //Vector3 globalVertex = parentGameObject.transform.TransformPoint(localVertices[i]);
+            Vector3 localVertex = parentGameObject.transform.InverseTransformPoint(globalVertex);
+
+            vertices.Add(globalVertex);
+        }
+
+        for (int i = 0; i < mesh.subMeshCount; i++)
+        {
+            //triangles
+            var subIndices = mesh.GetIndices(i);
+            meshTriangles.AddRange(subIndices.Select(i => i + firstVertex));
+        }
+    }
+
+    [Button("Delete BVH")]
+    public void DeleteBVH()
+    {
+        if (savedBVHData != null)
+        {
+            string path = AssetDatabase.GetAssetPath(savedBVHData);
+
+            AssetDatabase.DeleteAsset(path);
+
+            Debug.Log($"Deleted BVH Data for {transform.gameObject.name}");
+        }
+        else
+        {
+            Debug.Log("Object does not contain BVH Data");
+        }
+    }
+}

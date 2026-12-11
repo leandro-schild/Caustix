@@ -1,0 +1,106 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0390954baccac9f4b8a2e78a6ab4f1ce, type: 3}
+  m_Name: San Miguel
+  m_EditorClassIdentifier: Assembly-CSharp::MainSettings
+  accumulateFrames: 1
+  antiAliasing: 1
+  numSamplesPerFrame: 1
+  numMaxRayBounces: 2
+  minSurvivalProbability: 0.05
+  updateObjects: 0
+  cycleTime: 1
+  ground: 0
+  fog: 0
+  fogExtinction: {x: 0.00001, y: 0.00001, z: 0.00001}
+  fogInScattering: {x: 1, y: 1, z: 1}
+  fogAnisotropy: 0
+  updateMaterials: 0
+  normalMapping: 1
+  normalMappingStrength: 4
+  clearCoats: 1
+  sheen: 1
+  transparentMedia: 1
+  numMaxTransparentRayBounces: 5
+  thinSurfaces: 1
+  chlorophyllTint: {x: 0.5, y: 0.5, z: 1.5}
+  raySurfaceOffset: 0.00001
+  lightTreeMIS: 0
+  maxNormalMapResolution: 7
+  maxDisplacementMapResolution: 0
+  maxBaseSpecularColorMapResolution: 7
+  maxBaseDiffuseColorMapResolution: 7
+  maxEmissionColorMapResolution: 7
+  skyboxTexture: {fileID: 2800000, guid: 69019c8d11e2cdd4e96675c62d9f9912, type: 3}
+  relativeSkyboxIntensity: 10
+  skyboxRotation: -145.31
+  skyboxRays: 1
+  relativeLightSourceEmission: 0
+  lightRays: 0
+  fireFlyFilter: 0
+  minFireFlyLuminance: 0.5
+  maxLuminanceDivergence: 0.1
+  temporalFilter: 0
+  minDepthDifference: 15
+  diffuseAlpha: 0.4
+  specularAlpha: 0.4
+  spatialFilter: 0
+  diffuseNumIterations: 4
+  diffusePixelRange: 1
+  diffuseNormalSigma: 0.1
+  diffuseDepthSigma: 0.1
+  diffuseLuminanceSigma: 0.2
+  diffuseFireFlyLuminanceSigma: 100
+  diffuseRoughnessSigma: 0.05
+  specularNumIterations: 1
+  specularPixelRange: 1
+  specularNormalSigma: 1
+  specularDepthSigma: 0.2
+  specularLuminanceSigma: 0.5
+  specularFireFlyLuminanceSigma: 15
+  specularRoughnessSigma: 0.05
+  specularBlurSigma: 10
+  brightness: 2.5
+  toneMapping: 1
+  bloom1: 1
+  bloomIntensity1: 0.01
+  bloomThreshold1: 0.1
+  bloomThresholdSoftness1: 0.5
+  numBloomIterations1: 3
+  bloom2: 1
+  bloomIntensity2: 0.01
+  bloomThreshold2: 0.1
+  bloomThresholdSoftness2: 0.5
+  numBloomIterations2: 8
+  depthOfField: 1
+  focusDistance: 14.769785
+  autoFocus: 0
+  focusCycleTime: 0
+  defocusStrength: 0.002
+  chromaticAberration: 1
+  chromaticAberrationStrength: 0.003
+  numChromaticAberrationSamples: 5
+  vignette: 1
+  vignetteIntensity: 0.7
+  vignetteRadius: 0.95
+  vignetteSoftness: 0.3
+  grayScaleFilter: 0
+  movementAcceleration: 5
+  movementDamping: 4
+  minVelocityThreshold: 0.05
+  sprintMultiplier: 4
+  mouseSensitivity: 1.5
+  angularRotationDamping: 2.5
+  minAngularVelocityThreshold: 2
+  maxPitch: 89
+  initialPosition: {x: -7.03378, y: 2.248127, z: -0.8238608}
+  initialRotation: {x: 13.79999, y: 318.4952}

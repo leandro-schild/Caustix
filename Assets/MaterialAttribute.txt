@@ -1,0 +1,19 @@
+using System;
+using UnityEngine;
+
+[CreateAssetMenu(fileName = "MaterialAttribute", menuName = "Simulation/MaterialAttribute")]
+public class MaterialAttribute : ScriptableObject
+{
+    [Header("Roughness")]
+    public Texture2D roughnessMap;
+
+    [Header("Specular")]
+    public float indexOfRefraction = 1.5f;
+
+    [Header("Transparent")]
+    public float transparency;
+    public Vector3 absorption;
+
+    [Header("Mask")]
+    public Texture2D mask;
+}

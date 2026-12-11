@@ -1,0 +1,576 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+//structs
+public struct ComputeMaterial
+{
+    public Vector3 baseAlbedo;
+    public float metallic;
+    public float roughness;
+    public Vector3 emission;
+
+    public Vector2Int baseColorMapIndex;
+    public Vector2Int emissionMapIndex;
+
+    public Vector2Int normalMapIndex;
+
+    //attribute
+    public Vector3 specular;
+
+    public Vector2Int specularMapIndex;
+
+    public float transparency;
+    public float indexOfRefraction;
+    public Vector3 absorption;
+
+    public int hasMask;
+}
+//enums
+public enum ResolutionId
+{
+    _16k,
+    _8k,
+    _4k,
+    _2k,
+    _1k,
+    _512,
+    _256,
+    _128,
+    _64,
+    _32
+}
+//methods
+public static class MaterialManager
+{
+    //lists
+    public static List<int> meshMaterialIndices = new List<int>();
+    public static List<ComputeMaterial> materialData = new List<ComputeMaterial>();
+    public static List<bool> meshEmissionTriangleMask = new List<bool>();
+    //dictionaries
+    public static Dictionary<Material, int> materialIndicesDictionary = new Dictionary<Material, int>();
+    public static Dictionary<Material, GameObject> materialParentGameObjects = new Dictionary<Material, GameObject>();
+
+    public static Dictionary<int, List<Texture2D>> baseColorMaps = new Dictionary<int, List<Texture2D>>(); //4k, 2k, 1k, 512, 256
+    public static Dictionary<Texture2D, Vector2Int> baseColorMapIndices = new Dictionary<Texture2D, Vector2Int>();
+
+    public static Dictionary<int, List<Texture2D>> normalMaps = new Dictionary<int, List<Texture2D>>(); //4k, 2k, 1k
+    public static Dictionary<Texture2D, Vector2Int> normalMapIndices = new Dictionary<Texture2D, Vector2Int>();
+
+    public static Dictionary<int, List<Texture2D>> specularMaps = new Dictionary<int, List<Texture2D>>(); //4k, 2k, 1k, 512
+    public static Dictionary<Texture2D, Vector2Int> specularMapIndices = new Dictionary<Texture2D, Vector2Int>();
+
+    public static Dictionary<int, List<Texture2D>> emissionMaps = new Dictionary<int, List<Texture2D>>(); //512
+    public static Dictionary<Texture2D, Vector2Int> emissionMapIndices = new Dictionary<Texture2D, Vector2Int>();
+
+    public static int GetResolution(ResolutionId resolutionId)
+    {
+        int resolution = (int)resolutionId switch
+        {
+            0 => 16384,
+            1 => 8192,
+            2 => 4096,
+            3 => 2048,
+            4 => 1024,
+            5 => 512,
+            6 => 256,
+            7 => 128,
+            8 => 64,
+            9 => 32,
+            _ => 0
+        };
+        return resolution;
+    }
+    public static void ProcessMaterial(Material material, GameObject childGameObject, GameObject parentGameObject, Material channelPackingMaterial)
+    {
+        if (!materialIndicesDictionary.ContainsKey(material))
+        {
+            //new material
+            materialIndicesDictionary[material] = materialData.Count;
+            materialParentGameObjects[material] = parentGameObject;
+
+            ComputeMaterial computeMaterial = GetComputeMaterial(material, childGameObject, parentGameObject, channelPackingMaterial);
+
+            materialData.Add(computeMaterial);
+        }
+    }
+    public static ComputeMaterial GetComputeMaterial(Material material, GameObject childGameObject, GameObject parentGameObject, Material channelPackingMaterial)
+    {
+        ComputeMaterial computeMaterial = new ComputeMaterial();
+
+        //process standard material
+        computeMaterial.baseAlbedo = new Vector3(material.color.r, material.color.g, material.color.b);
+
+        string shaderName = material.shader.name;
+        bool isStandardShader = shaderName == "Standard";
+
+        //check if not specular shader
+        if (isStandardShader)
+        {
+            //standard shader
+            computeMaterial.metallic = material.GetFloat("_Metallic");
+            computeMaterial.specularMapIndex = new Vector2Int(-1, -1);
+        }
+        else
+        {
+            //specular shader
+            //specular color
+            computeMaterial.metallic = 0;
+            Color specularColor = material.GetColor("_SpecColor");
+            computeMaterial.specular = new Vector3(specularColor.r, specularColor.g, specularColor.b);
+
+            //specular map
+            Texture2D specularMap = material.GetTexture("_SpecGlossMap") as Texture2D;
+            //specular map
+            if (specularMap != null)
+            {
+                if (!specularMapIndices.ContainsKey(specularMap))
+                {
+                    //new texture
+                    int resolution = Mathf.Max(specularMap.width, specularMap.height);
+                    int resolutionIndex = resolution switch
+                    {
+                        4096 => 0,
+                        2048 => 1,
+                        1024 => 2,
+                        <= 512 => 3,
+                        _ => 0
+                    };
+
+                    if (!specularMaps.ContainsKey(resolution))
+                    {
+                        specularMaps[resolution] = new List<Texture2D>();
+                    }
+                    computeMaterial.specularMapIndex = new Vector2Int(resolutionIndex, specularMaps[resolution].Count);
+                    specularMapIndices[specularMap] = computeMaterial.specularMapIndex;
+
+                    specularMaps[resolution].Add(specularMap);
+                }
+                else
+                {
+                    //duplicate texture
+                    computeMaterial.specularMapIndex = specularMapIndices[specularMap];
+                }
+            }
+            else
+            {
+                computeMaterial.specularMapIndex = new Vector2Int(-1, -1);
+            }
+        }
+
+        computeMaterial.roughness = 1 - material.GetFloat("_Glossiness");
+
+        //emission map & emission color
+        if (material.IsKeywordEnabled("_EMISSION"))
+        {
+            Color emissionColor = material.GetColor("_EmissionColor");
+            computeMaterial.emission = new Vector3(emissionColor.r, emissionColor.g, emissionColor.b);
+
+            Texture2D emissionMap = material.GetTexture("_EmissionMap") as Texture2D;
+
+            if (emissionMap != null)
+            {
+                if (!emissionMapIndices.ContainsKey(emissionMap))
+                {
+                    //new texture
+                    int resolution = Mathf.Max(emissionMap.width, emissionMap.height);
+                    int resolutionIndex = 512;
+                    if (!emissionMaps.ContainsKey(resolution))
+                    {
+                        emissionMaps[resolution] = new List<Texture2D>();
+                    }
+                    computeMaterial.emissionMapIndex = new Vector2Int(resolutionIndex, emissionMaps[resolution].Count);
+                    emissionMapIndices[emissionMap] = computeMaterial.emissionMapIndex;
+
+                    emissionMaps[resolution].Add(emissionMap);
+                }
+                else
+                {
+                    //duplicate texture
+                    computeMaterial.emissionMapIndex = emissionMapIndices[emissionMap];
+                }
+            }
+            else
+            {
+                computeMaterial.emissionMapIndex = new Vector2Int(-1, -1);
+            }
+        }
+        else
+        {
+            computeMaterial.emission = Vector3.zero;
+            computeMaterial.emissionMapIndex = new Vector2Int(-1, -1);
+        }
+        //base albedo map
+        Texture2D baseColorMap = material.GetTexture("_MainTex") as Texture2D;
+        bool containsBaseColorMap = true;
+        int baseColorResolution = 0;
+        if (baseColorMap != null)
+        {
+            if (!baseColorMapIndices.ContainsKey(baseColorMap))
+            {
+                containsBaseColorMap = false;
+                //new texture
+                baseColorResolution = Mathf.Max(baseColorMap.width, baseColorMap.height);
+                int resolutionIndex = baseColorResolution switch
+                {
+                    4096 => 0,
+                    2048 => 1,
+                    1024 => 2,
+                    512 => 3,
+                    <= 256 => 4,
+                    _ => 0
+                };
+
+                if (!baseColorMaps.ContainsKey(baseColorResolution))
+                {
+                    baseColorMaps[baseColorResolution] = new List<Texture2D>();
+                }
+                computeMaterial.baseColorMapIndex = new Vector2Int(resolutionIndex, baseColorMaps[baseColorResolution].Count);
+                baseColorMapIndices[baseColorMap] = computeMaterial.baseColorMapIndex;
+
+                baseColorMaps[baseColorResolution].Add(baseColorMap);
+
+                //RenderTexture.ReleaseTemporary(rt);
+            }
+            else
+            {
+                //duplicate texture
+                computeMaterial.baseColorMapIndex = baseColorMapIndices[baseColorMap];
+            }
+        }
+        else
+        {
+            computeMaterial.baseColorMapIndex = new Vector2Int(-1, -1);
+        }
+        //normal map
+        Texture2D normalMap = material.GetTexture("_BumpMap") as Texture2D;
+        if (normalMap != null)
+        {
+            if (!normalMapIndices.ContainsKey(normalMap))
+            {
+                //new texture
+                int resolution = Mathf.Max(normalMap.width, normalMap.height);
+                int resolutionIndex = resolution switch
+                {
+                    4096 => 0,
+                    2048 => 1,
+                    <= 1024 => 2,
+                    _ => 0
+                };
+
+                if (!normalMaps.ContainsKey(resolution))
+                {
+                    normalMaps[resolution] = new List<Texture2D>();
+                }
+                computeMaterial.normalMapIndex = new Vector2Int(resolutionIndex, normalMaps[resolution].Count);
+                normalMapIndices[normalMap] = computeMaterial.normalMapIndex;
+
+                normalMaps[resolution].Add(normalMap);
+            }
+            else
+            {
+                //duplicate texture
+                computeMaterial.normalMapIndex = normalMapIndices[normalMap];
+            }
+        }
+        else
+        {
+            computeMaterial.normalMapIndex = new Vector2Int(-1, -1);
+        }
+
+        //metallic map specular packing
+        Texture2D metallicMap = material.GetTexture("_MetallicGlossMap") as Texture2D;
+        bool containsMetallicMap = true;
+        Texture2D packedSpecularMap = null;
+        if (metallicMap != null)
+        {
+            if (!specularMapIndices.ContainsKey(metallicMap))
+            {
+                containsMetallicMap = false;
+                //new texture
+                int resolution = Mathf.Max(metallicMap.width, metallicMap.height);
+                int resolutionIndex = resolution switch
+                {
+                    4096 => 0,
+                    <= 2048 => 1,
+                    _ => 0
+                };
+
+                if (!specularMaps.ContainsKey(resolution))
+                {
+                    specularMaps[resolution] = new List<Texture2D>();
+                }
+                computeMaterial.specularMapIndex = new Vector2Int(resolutionIndex, specularMaps[resolution].Count);
+                specularMapIndices[metallicMap] = computeMaterial.specularMapIndex;
+
+                RenderTexture packedRt = RenderTexture.GetTemporary(metallicMap.width, metallicMap.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+
+                channelPackingMaterial.SetTexture("metallicMap", metallicMap);
+                baseColorMap = material.GetTexture("_MainTex") as Texture2D;
+                channelPackingMaterial.SetTexture("baseColorMap", baseColorMap);
+                channelPackingMaterial.SetFloat("roughness", computeMaterial.roughness);
+
+                Graphics.Blit(null, packedRt, channelPackingMaterial, 1);
+
+                //attenuate base color due to metal
+                RenderTexture targetRt = RenderTexture.GetTemporary(baseColorMap.width, baseColorMap.height, 0, RenderTextureFormat.ARGB32);
+                channelPackingMaterial.SetTexture("metallicMap", metallicMap);
+                channelPackingMaterial.SetTexture("baseColorMap", baseColorMap);
+                Graphics.Blit(null, targetRt, channelPackingMaterial, 3);
+                Texture2D attenuatedBaseColorMap = new Texture2D(baseColorMap.width, baseColorMap.height, TextureFormat.ARGB32, false, false);
+                RenderTexture.active = targetRt;
+                attenuatedBaseColorMap.ReadPixels(new Rect(0, 0, baseColorMap.width, baseColorMap.height), 0, 0);
+                attenuatedBaseColorMap.Apply();
+                RenderTexture.active = null;
+                RenderTexture.ReleaseTemporary(targetRt);
+                baseColorMaps[baseColorResolution][baseColorMaps[baseColorResolution].Count - 1] = attenuatedBaseColorMap;
+
+                packedSpecularMap = new Texture2D(metallicMap.width, metallicMap.height, TextureFormat.RGBA32, 0, true);
+
+                RenderTexture.active = packedRt;
+                packedSpecularMap.ReadPixels(new Rect(0, 0, metallicMap.width, metallicMap.height), 0, 0);
+                packedSpecularMap.Apply();
+
+                RenderTexture.active = null;
+                RenderTexture.ReleaseTemporary(packedRt);
+
+                specularMaps[resolution].Add(packedSpecularMap);
+            }
+            else
+            {
+                //duplicate texture
+                computeMaterial.specularMapIndex = specularMapIndices[metallicMap];
+            }
+        }
+        else
+        {
+            if (metallicMap == null)
+            {
+                computeMaterial.specularMapIndex = new Vector2Int(-1, -1);
+            }
+        }
+
+        //check for material attribute
+        string materialAttributePath;
+        if (parentGameObject.name == "interior" || parentGameObject.name == "exterior")
+        {
+            //bistro exception
+            materialAttributePath = $"Bistro/MaterialAttributes/{material.name}";
+        }
+        else
+        {
+            materialAttributePath = $"{parentGameObject.name}/MaterialAttributes/{material.name}";
+        }
+
+        MaterialAttribute materialAttribute = Resources.Load<MaterialAttribute>(materialAttributePath);
+
+        if (materialAttribute != null)
+        {
+            //process material attribute
+            if (isStandardShader)
+            {
+                //standard shader
+                //roughness map
+                Texture2D roughnessMap = materialAttribute.roughnessMap;
+                if (roughnessMap != null && metallicMap != null && !containsMetallicMap)
+                {
+                    if (!specularMapIndices.ContainsKey(metallicMap))
+                    {
+                        RenderTexture packedRt = RenderTexture.GetTemporary(roughnessMap.width, roughnessMap.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+
+                        channelPackingMaterial.SetTexture("specularMap", packedSpecularMap);
+                        channelPackingMaterial.SetTexture("roughnessMap", roughnessMap);
+
+                        Graphics.Blit(null, packedRt, channelPackingMaterial, 2);
+
+                        //computeMaterial.roughnessMapIndex = new Vector2Int(baseColorMapIndices[baseColorMap].x, -1);
+                        int specularResolution = Mathf.Max(roughnessMap.width, roughnessMap.height);
+
+
+                        Texture2D readableTex = new Texture2D(roughnessMap.width, roughnessMap.height, TextureFormat.RGBA32, 0, true);
+
+                        RenderTexture.active = packedRt;
+                        readableTex.ReadPixels(new Rect(0, 0, roughnessMap.width, roughnessMap.height), 0, 0);
+                        readableTex.Apply();
+
+                        RenderTexture.active = null;
+                        RenderTexture.ReleaseTemporary(packedRt);
+
+                        specularMaps[specularResolution][specularMaps[specularResolution].Count - 1] = readableTex;
+                    }
+                }
+   
+                //specular color
+                computeMaterial.specular = Vector3.one * Mathf.Pow((materialAttribute.indexOfRefraction - 1) / (materialAttribute.indexOfRefraction + 1), 2);
+            }
+            else
+            {
+                //specular shader
+                //computeMaterial.roughnessMapIndex = new Vector2Int(-1, -1);
+                computeMaterial.specularMapIndex = new Vector2Int(-1, -1);
+            }
+            //transparency
+            computeMaterial.transparency = materialAttribute.transparency;
+            computeMaterial.indexOfRefraction = materialAttribute.indexOfRefraction;
+            computeMaterial.absorption = materialAttribute.absorption;
+
+            //mask
+            Texture2D mask = materialAttribute.mask;
+            if (mask != null && baseColorMap != null && !containsBaseColorMap)
+            {
+                RenderTexture packedRt = RenderTexture.GetTemporary(mask.width, mask.height, 0, RenderTextureFormat.ARGB32);
+
+                channelPackingMaterial.SetTexture("baseColorMap", baseColorMap);
+                channelPackingMaterial.SetTexture("mask", mask);
+
+                Graphics.Blit(null, packedRt, channelPackingMaterial, 0);
+
+                computeMaterial.hasMask = 1;
+                int resolution = Mathf.Max(baseColorMap.width, baseColorMap.height);
+
+
+                Texture2D readableTex = new Texture2D(baseColorMap.width, baseColorMap.height, TextureFormat.RGBA32, 0, false);
+
+                RenderTexture.active = packedRt;
+                readableTex.ReadPixels(new Rect(0, 0, baseColorMap.width, baseColorMap.height), 0, 0);
+                readableTex.Apply();
+
+                RenderTexture.active = null;
+                RenderTexture.ReleaseTemporary(packedRt);
+
+                baseColorMaps[baseColorResolution][baseColorMaps[baseColorResolution].Count - 1] = readableTex;
+            }
+            else
+            {
+                computeMaterial.hasMask = 0;
+            }
+
+        }
+        else
+        {
+            //no material attribute
+            computeMaterial.specular = 0.5f * Vector3.one;
+            computeMaterial.transparency = 0;
+            computeMaterial.indexOfRefraction = 1.5f;
+            computeMaterial.absorption = Vector3.zero;
+        }
+
+        return computeMaterial;
+    }
+    public static void UpdateMeshMaterialIndices(Material material, int numSubTriangles)
+    {
+        int materialIndex = materialIndicesDictionary[material];
+        for (int j = 0; j < numSubTriangles; j++)
+        {
+            meshMaterialIndices.Add(materialIndex);
+        }
+    }
+    public static void UpdateMeshEmissionTriangleIndices(Material material, int numSubTriangles)
+    {
+        bool isChildObjectEmissive = false;
+
+        if (material.IsKeywordEnabled("_EMISSION"))
+        {
+            if (material.GetColor("_EmissionColor") != Color.black || material.GetTexture("_EmissionMap") != null)
+            {
+                isChildObjectEmissive = true;
+            }
+        }
+
+        for (int i = 0; i < numSubTriangles; i++)
+        {
+            meshEmissionTriangleMask.Add(isChildObjectEmissive);
+        }
+    }
+    public static void UpdateMaterialData()
+    {
+        int i = 0;
+        foreach (var pair in MaterialManager.materialIndicesDictionary)
+        {
+            Material material = pair.Key;
+
+            ComputeMaterial computeMaterial = new ComputeMaterial();
+
+            string shaderName = material.shader.name;
+            bool isStandardShader = shaderName == "Standard";
+
+            //check for material attribute
+            GameObject parentGameObject = materialParentGameObjects[material];
+            string materialAttributePath;
+            if (parentGameObject.name == "interior" || parentGameObject.name == "exterior")
+            {
+                //bistro exception
+                materialAttributePath = $"Bistro/MaterialAttributes/{material.name}";
+            }
+            else
+            {
+                materialAttributePath = $"{parentGameObject.name}/MaterialAttributes/{material.name}";
+            }
+            MaterialAttribute materialAttribute = Resources.Load<MaterialAttribute>(materialAttributePath);
+
+            if (materialAttribute != null)
+            {
+                //process material attribute
+                if (isStandardShader) 
+                {
+                    //standard shader
+                    //specular
+                    computeMaterial.specular = Vector3.one * Mathf.Pow((materialAttribute.indexOfRefraction - 1) / (materialAttribute.indexOfRefraction + 1), 2);
+
+                }
+
+                //roughness
+                //computeMaterial.roughnessMapIndex = materialData[i].roughnessMapIndex;
+
+                //transparency
+                computeMaterial.transparency = materialAttribute.transparency;
+                computeMaterial.indexOfRefraction = materialAttribute.indexOfRefraction;
+                computeMaterial.absorption = materialAttribute.absorption;
+            }
+            else
+            {
+                //no material attribute
+                //computeMaterial.roughnessMapIndex = new Vector2Int(-1, -1);
+                computeMaterial.specular = 0.5f * Vector3.one;
+                computeMaterial.transparency = 0;
+                computeMaterial.indexOfRefraction = 1.5f;
+                computeMaterial.absorption = Vector3.zero;
+            }
+
+            //process standard material
+            computeMaterial.baseAlbedo = new Vector3(material.color.r, material.color.g, material.color.b);
+            if (isStandardShader)
+            {
+                //standard shader
+                computeMaterial.metallic = material.GetFloat("_Metallic");
+            }
+            else
+            {
+                //specular shader
+                computeMaterial.metallic = 0;
+                Color specularColor = material.GetColor("_SpecColor");
+                computeMaterial.specular = new Vector3(specularColor.r, specularColor.g, specularColor.b);
+            }
+            computeMaterial.roughness = 1 - material.GetFloat("_Glossiness");
+            if (material.IsKeywordEnabled("_EMISSION"))
+            {
+                Color emissionColor = material.GetColor("_EmissionColor");
+                computeMaterial.emission = new Vector3(emissionColor.r, emissionColor.g, emissionColor.b);
+            }
+            else
+            {
+                computeMaterial.emission = Vector3.zero;
+            }
+
+            computeMaterial.baseColorMapIndex = materialData[i].baseColorMapIndex;
+            computeMaterial.normalMapIndex = materialData[i].normalMapIndex;
+            computeMaterial.specularMapIndex = materialData[i].specularMapIndex;
+            computeMaterial.emissionMapIndex = materialData[i].emissionMapIndex;
+            //computeMaterial.maskIndex = materialData[i].maskIndex;
+
+            materialData[i] = computeMaterial;
+
+            i++;
+        }
+    }
+}

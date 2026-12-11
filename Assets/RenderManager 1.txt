@@ -1,0 +1,1240 @@
+using System.Collections.Generic;
+using System.Linq;
+using Unity.VisualScripting;
+using UnityEditor;
+using UnityEngine;
+
+public class ShaderManager : MonoBehaviour
+{
+    //objects
+    public ComputeShader shader;
+    public MainSettings settings;
+    public DataContainer dataContainer;
+    public Shader channelPacking;
+    private Material channelPackingMaterial;
+    //textures
+    private RenderTexture baseColorTexture;
+    [HideInInspector]
+    public RenderTexture diffuseRadianceTexture;
+    [HideInInspector]
+    public RenderTexture specularRadianceTexture;
+    [HideInInspector]
+    public RenderTexture directRadianceTexture;
+    [HideInInspector]
+    public RenderTexture depthTexture;
+    [HideInInspector]
+    public RenderTexture normalTexture;
+    [HideInInspector]
+    public RenderTexture roughnessTexture;
+    [HideInInspector]
+    public RenderTexture specularTexture;
+    private Texture2D marginalCDFTexture;
+    private Texture2D conditionalCDFTexture;
+    private Texture2D solidAnglePDFTexture;
+    //variables
+    private int numParentObjects;
+    private int numVertices;
+    private int numTriangles;
+    private int numMaterials;
+    private int numNodes;
+    private int numRootNodes;
+    private Vector3 lastCameraPosition;
+    private Quaternion lastCameraRotation;
+    [HideInInspector]
+    public int sampleIndex;
+    private Vector2Int threadGroups;
+    private float objectUpdateCooldown;
+    [HideInInspector]
+    public Matrix4x4 inverseProjectionMatrix;
+    [HideInInspector]
+    public Matrix4x4 cameraToWorldMatrix;
+    //lists
+    private List<Vector3> vertices = new List<Vector3>();
+    private List<Vector3> normals = new List<Vector3>();
+    private List<Vector2> uvs = new List<Vector2>();
+    private List<int> meshTriangles = new List<int>();
+    private List<int> triangles = new List<int>();
+    private List<int> materialIndices = new List<int>();
+    private List<int> emissionTriangleIndices = new List<int>();
+    private List<ComputeGeometryNode> nodes = new List<ComputeGeometryNode>();
+    private List<GameObject> parentGameObjects = new List<GameObject>();
+    private List<int> instanceDataIndices = new List<int>();
+    private List<MeshData> meshDatas = new List<MeshData>();
+    private List<InstanceData> instanceDatas = new List<InstanceData>();
+    private List<ComputeObject> objects = new List<ComputeObject>();
+    private List<ComputeRayBounceSettings> rayBounceSettings = new List<ComputeRayBounceSettings>();
+    //buffers
+    private ComputeBuffer verticesBuffer;
+    private ComputeBuffer trianglesBuffer;
+    private ComputeBuffer normalsBuffer;
+    private ComputeBuffer uvsBuffer;
+    private ComputeBuffer materialIndicesBuffer;
+    private ComputeBuffer materialDataBuffer;
+    private ComputeBuffer nodesBuffer;
+    private ComputeBuffer objectsBuffer;
+    private ComputeBuffer emissionTriangleIndicesBuffer;
+    private ComputeBuffer rayBounceSettingsBuffer;
+    //structs
+    private struct ComputeRayBounceSettings
+    {
+        public float numSkyboxRays;
+        public float numLightRays;
+        public float minLuminance;
+        public float minLuminanceProbability;
+        public float maxLuminance;
+    }
+    private struct InstanceData
+    {
+       
+    }
+    private struct ComputeObject
+    {
+        public int rootNodeIndex;
+        public Matrix4x4 worldToLocalMatrix;
+        public Matrix4x4 localToWorldMatrix;
+
+        public int firstEmissionTriangleIndex;
+        public int numEmissionTriangleIndices;
+    }
+    //methods
+    /*private void UpdateObjectPositions()
+    {
+        for (int i = 0; i < objects.Count; i++)
+        {
+            ComputeObject computeObject = objects[i];
+
+            BVHData savedBVHData = parentGameObjects[i].GetComponent<BVHPrecompute>().savedBVHData;
+            computeObject.worldToLocalMatrix = savedBVHData.localToWorldMatrix * parentGameObjects[i].transform.worldToLocalMatrix;
+            computeObject.localToWorldMatrix = computeObject.worldToLocalMatrix.inverse;
+
+            objects[i] = computeObject;
+        }
+
+        objectsBuffer.SetData(objects);
+    }*/
+    private void InitMeshLists()
+    {
+        parentGameObjects.Clear();
+        vertices.Clear();
+        normals.Clear();
+        uvs.Clear();
+        meshTriangles.Clear();
+        triangles.Clear();
+        materialIndices.Clear();
+        emissionTriangleIndices.Clear();
+        nodes.Clear();
+        parentGameObjects.Clear();
+        instanceDataIndices.Clear();
+        meshDatas.Clear();
+        instanceDatas.Clear();
+        objects.Clear();
+
+        MaterialManager.meshMaterialIndices.Clear();
+        MaterialManager.materialData.Clear();
+        MaterialManager.meshEmissionTriangleMask.Clear();
+        MaterialManager.materialAttributeIndicesDictionary.Clear();
+
+        MaterialManager.normalMaps.Clear();
+        MaterialManager.normalMapIndices.Clear();
+        MaterialManager.displacementMaps.Clear();
+        MaterialManager.displacementMapIndices.Clear();
+        MaterialManager.baseDiffuseColorMaps.Clear();
+        MaterialManager.baseDiffuseColorMapIndices.Clear();
+        MaterialManager.baseSpecularColorMaps.Clear();
+        MaterialManager.baseSpecularColorMapIndices.Clear();
+        MaterialManager.emissionColorMaps.Clear();
+        MaterialManager.emissionColorMapIndices.Clear();
+
+        parentGameObjects = Object.FindObjectsByType<GameObjectSettings>()
+        .Select(x => x.gameObject)
+        .Where(x => x.activeInHierarchy)
+        .ToList();
+
+        //loop through parent gameobjects
+        for (int h = 0; h < parentGameObjects.Count; h++)
+        {
+            GameObject parentGameObject = parentGameObjects[h];
+
+            GameObjectSettings gameObjectSettings = parentGameObject.GetComponent<GameObjectSettings>();
+            
+            //load mesh data
+            string meshDataPath = $"{gameObjectSettings.objectFolderName}/MeshData/{gameObjectSettings.modelName}";
+            MeshData meshData = dataContainer.GetMeshData(gameObjectSettings.modelName);
+
+            int firstEmissionTriangleIndex = emissionTriangleIndices.Count;
+            int startNumTriangles = materialIndices.Count;
+            int startNumNodes = nodes.Count;
+
+            ProcessObjectMesh(parentGameObject, meshData, startNumTriangles);
+
+            //nodes
+            for (int i = 0; i < meshData.computeGeometryNodes.Length; i++)
+            {
+                ComputeGeometryNode computeNode = meshData.computeGeometryNodes[i];
+
+                if (computeNode.triangleCount == -1)
+                {
+                    //parent node
+                    computeNode.index += startNumNodes;
+                }
+                else
+                {
+                    //leaf node
+                    computeNode.index += startNumTriangles;
+                }
+                nodes.Add(computeNode);
+            }
+
+            //add parent object
+            ComputeObject computeObject = new ComputeObject();
+            computeObject.rootNodeIndex = startNumNodes;
+            computeObject.worldToLocalMatrix = meshData.BVHLocalToWorldMatrix * parentGameObject.transform.worldToLocalMatrix;
+            computeObject.localToWorldMatrix = computeObject.worldToLocalMatrix.inverse;
+            computeObject.firstEmissionTriangleIndex = firstEmissionTriangleIndex;
+            computeObject.numEmissionTriangleIndices = emissionTriangleIndices.Count - computeObject.firstEmissionTriangleIndex;
+
+            objects.Add(computeObject);
+        }
+
+        numParentObjects = parentGameObjects.Count;
+        numVertices = vertices.Count;
+        numTriangles = materialIndices.Count;
+        numMaterials = MaterialManager.materialAttributeIndicesDictionary.Count;
+        numNodes = nodes.Count;
+        numRootNodes = objects.Count;
+    }
+    private void ProcessObjectMesh(GameObject parentGameObject, MeshData meshData, int startNumTriangles)
+    {
+        //vertices
+        int firstVertexIndex = vertices.Count;
+
+        vertices.AddRange(meshData.BVHVertices);
+
+        //normals
+        normals.AddRange(meshData.BVHNormals);
+
+        //uvs
+        uvs.AddRange(meshData.uvs);
+
+        //mesh triangles
+        triangles.AddRange(meshData.triangles.Select(i => i + firstVertexIndex));
+
+        //material data
+        foreach (MaterialAttribute materialAttribute in meshData.materialAttributes)
+        {
+            MaterialManager.ProcessMaterial(materialAttribute, parentGameObject, channelPackingMaterial, settings);
+        }
+
+        //mesh material indices
+        for (int i = 0; i < meshData.materialIndices.Length; i++)
+        {
+            MaterialAttribute materialAttribute = meshData.materialAttributes[meshData.materialIndices[i]];
+
+            materialIndices.Add(MaterialManager.materialAttributeIndicesDictionary[materialAttribute]);
+        }
+
+        //mesh emission triangle indices
+        emissionTriangleIndices.AddRange(meshData.emissionTriangleIndices.Select(i => i + startNumTriangles));
+    }
+    private void UpdateObjects()
+    {
+        GameObject[] currentParentGameObjects = Object.FindObjectsByType<GameObjectSettings>().Select(x => x.gameObject).ToArray();
+
+        foreach (GameObject currentParentGameObject in currentParentGameObjects)
+        {
+            if (!currentParentGameObject.activeInHierarchy) continue;
+
+            if (!parentGameObjects.Contains(currentParentGameObject))
+            {
+                parentGameObjects.Add(currentParentGameObject);
+
+                MeshData meshData = dataContainer.GetMeshData(currentParentGameObject.GetComponent<GameObjectSettings>().modelName);
+                if (meshDatas.Contains(meshData))
+                {
+                    //old model
+                    instanceDataIndices.Add(meshDatas.IndexOf(meshData));
+                }
+                else
+                {
+                    //new model
+                    instanceDataIndices.Add(meshDatas.Count);
+                    meshDatas.Add(meshData);
+                    InstanceData instanceData = new InstanceData();
+                    instanceDatas.Add(instanceData);
+
+                }
+                Debug.Log("new object");
+            }
+        }
+        for (int i = 0; i < parentGameObjects.Count; i++)
+        {
+            if (i >= parentGameObjects.Count) break;
+
+            GameObject parentGameObject = parentGameObjects[i];
+
+            if (!currentParentGameObjects.Contains(parentGameObject) || !parentGameObject.activeInHierarchy)
+            {
+                int objectIndex = parentGameObjects.IndexOf(parentGameObject);
+                parentGameObjects.RemoveAt(objectIndex);
+                instanceDataIndices.RemoveAt(objectIndex);
+                meshDatas.RemoveAt(objectIndex);
+                instanceDatas.RemoveAt(objectIndex);
+                objects.RemoveAt(objectIndex);
+                Debug.Log("remove object");
+            }
+        }
+    }
+
+    private void InitComputeBuffers()
+    {
+        if (verticesBuffer != null) verticesBuffer.Release();
+        if (trianglesBuffer != null) trianglesBuffer.Release();
+        if (normalsBuffer != null) normalsBuffer.Release();
+        if (uvsBuffer != null) uvsBuffer.Release();
+        if (materialIndicesBuffer != null) materialIndicesBuffer.Release();
+        if (materialDataBuffer != null) materialDataBuffer.Release();
+        if (nodesBuffer != null) nodesBuffer.Release();
+        if (objectsBuffer != null) objectsBuffer.Release();
+        if (emissionTriangleIndicesBuffer != null) emissionTriangleIndicesBuffer.Release();
+        if (rayBounceSettingsBuffer != null) rayBounceSettingsBuffer.Release();
+
+        verticesBuffer = new ComputeBuffer(numVertices, 12);
+        verticesBuffer.SetData(vertices);
+
+        trianglesBuffer = new ComputeBuffer(numTriangles * 3, 4);
+        trianglesBuffer.SetData(triangles);
+
+        normalsBuffer = new ComputeBuffer(numVertices, 12);
+        normalsBuffer.SetData(normals);
+
+        uvsBuffer = new ComputeBuffer(numVertices, 8);
+        uvsBuffer.SetData(uvs);
+
+        materialIndicesBuffer = new ComputeBuffer(numTriangles, 4);
+        materialIndicesBuffer.SetData(materialIndices);
+
+        materialDataBuffer = new ComputeBuffer(numMaterials, System.Runtime.InteropServices.Marshal.SizeOf<ComputeMaterial>());
+        materialDataBuffer.SetData(MaterialManager.materialData);
+
+        nodesBuffer = new ComputeBuffer(numNodes, System.Runtime.InteropServices.Marshal.SizeOf<ComputeGeometryNode>());
+        nodesBuffer.SetData(nodes);
+
+        objectsBuffer = new ComputeBuffer(objects.Count, System.Runtime.InteropServices.Marshal.SizeOf<ComputeObject>());
+        objectsBuffer.SetData(objects);
+
+        if (emissionTriangleIndices == null || emissionTriangleIndices.Count == 0)
+        {
+            int[] tempIntArray = { 0 };
+            emissionTriangleIndicesBuffer = new ComputeBuffer(1, 4);
+            emissionTriangleIndicesBuffer.SetData(tempIntArray);
+        }
+        else 
+        {
+            emissionTriangleIndicesBuffer = new ComputeBuffer(emissionTriangleIndices.Count, 4);
+            emissionTriangleIndicesBuffer.SetData(emissionTriangleIndices);
+        }
+
+        ComputeRayBounceSettings[] tempRayBounceSettings = { new ComputeRayBounceSettings() };
+        rayBounceSettingsBuffer = new ComputeBuffer(1, System.Runtime.InteropServices.Marshal.SizeOf<ComputeRayBounceSettings>());
+        rayBounceSettingsBuffer.SetData(tempRayBounceSettings);
+    }
+    private void SendConstantData()
+    {
+        AdvancedSettings advancedSettings = settings.advancedSettings;
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && advancedSettings != null;
+
+        shader.SetInt("numParentObjects", numParentObjects);
+        shader.SetInt("numVertices", numVertices);
+        shader.SetInt("numTriangles", numTriangles);
+        shader.SetInt("numMaterials", numMaterials);
+        shader.SetInt("numRootNodes", numRootNodes);
+        shader.SetInt("numEmissionTriangleIndices", emissionTriangleIndices.Count);
+        shader.SetFloat("seed", Random.value);
+
+        //skybox
+        Texture2D skyboxTexture = null;
+        if (enableAdvancedSettings)
+        {
+            skyboxTexture = advancedSettings.skyboxTexture;
+        }
+        else
+        {
+            skyboxTexture = settings.skyboxTexture;
+        }
+        shader.SetTexture(0, "skybox", skyboxTexture);
+        string folderPath = $"Assets/Precomputing/Precomputed HDR Textures/{skyboxTexture.name}";
+        marginalCDFTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{folderPath}/marginalCDFTexture.asset");
+        shader.SetTexture(0, "marginalCDF", marginalCDFTexture);
+        conditionalCDFTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{folderPath}/conditionalCDFTexture.asset");
+        shader.SetTexture(0, "conditionalCDF", conditionalCDFTexture);
+        solidAnglePDFTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{folderPath}/solidAnglePDFTexture.asset");
+        shader.SetTexture(0, "solidAnglePDF", solidAnglePDFTexture);
+
+        shader.SetBuffer(0, "vertices", verticesBuffer);
+        shader.SetBuffer(0, "triangles", trianglesBuffer);
+        shader.SetBuffer(0, "normals", normalsBuffer);
+        shader.SetBuffer(0, "uvs", uvsBuffer);
+        shader.SetBuffer(0, "materialIndices", materialIndicesBuffer);
+        shader.SetBuffer(0, "materialData", materialDataBuffer);
+        shader.SetBuffer(0, "nodes", nodesBuffer);
+        shader.SetBuffer(0, "objects", objectsBuffer);
+        shader.SetBuffer(0, "emissionTriangleIndices", emissionTriangleIndicesBuffer);
+        shader.SetBuffer(0, "rayBounceSettings", rayBounceSettingsBuffer);
+
+        //normal maps
+        Texture2DArray normalMapArray16k = BuildNormalMapArray(16384, 0, -1);
+        Texture2DArray normalMapArray8k = BuildNormalMapArray(8192, 0, -1);
+        Texture2DArray normalMapArray4k1 = BuildNormalMapArray(4096, 0, 15);
+        Texture2DArray normalMapArray4k2 = BuildNormalMapArray(4096, 15, -1);
+        Texture2DArray normalMapArray2k = BuildNormalMapArray(2048, 0, -1);
+        Texture2DArray normalMapArray1k = BuildNormalMapArray(1024, 0, -1);
+        Texture2DArray normalMapArray512k = BuildNormalMapArray(512, 0, -1);
+        Texture2DArray normalMapArray256k = BuildNormalMapArray(256, 0, -1);
+        Texture2DArray normalMapArray128k = BuildNormalMapArray(128, 0, -1);
+        Texture2DArray normalMapArray64k = BuildNormalMapArray(64, 0, -1);
+        Texture2DArray normalMapArray32k = BuildNormalMapArray(32, 0, -1);
+        
+        shader.SetTexture(0, "normalMaps16k", normalMapArray16k);
+        shader.SetTexture(0, "normalMaps8k", normalMapArray8k);
+        shader.SetTexture(0, "normalMaps4k1", normalMapArray4k1);
+        shader.SetTexture(0, "normalMaps4k2", normalMapArray4k2);
+        shader.SetTexture(0, "normalMaps2k", normalMapArray2k);
+        shader.SetTexture(0, "normalMaps1k", normalMapArray1k);
+        shader.SetTexture(0, "normalMaps512", normalMapArray512k);
+        shader.SetTexture(0, "normalMaps256", normalMapArray256k);
+        shader.SetTexture(0, "normalMaps128", normalMapArray128k);
+        shader.SetTexture(0, "normalMaps64", normalMapArray64k);
+        shader.SetTexture(0, "normalMaps32", normalMapArray32k);
+        
+        //displacement maps
+        Texture2DArray displacementMapArray16k = BuildDisplacementMapArray(16384);
+        Texture2DArray displacementMapArray8k = BuildDisplacementMapArray(8192);
+        Texture2DArray displacementMapArray4k = BuildDisplacementMapArray(4096);
+        Texture2DArray displacementMapArray2k = BuildDisplacementMapArray(2048);
+        Texture2DArray displacementMapArray1k = BuildDisplacementMapArray(1024);
+        Texture2DArray displacementMapArray512k = BuildDisplacementMapArray(512);
+        Texture2DArray displacementMapArray256k = BuildDisplacementMapArray(256);
+        Texture2DArray displacementMapArray128k = BuildDisplacementMapArray(128);
+        Texture2DArray displacementMapArray64k = BuildDisplacementMapArray(64);
+        Texture2DArray displacementMapArray32k = BuildDisplacementMapArray(32);
+
+        shader.SetTexture(0, "displacementMaps16k", displacementMapArray16k);
+        shader.SetTexture(0, "displacementMaps8k", displacementMapArray8k);
+        shader.SetTexture(0, "displacementMaps4k", displacementMapArray4k);
+        shader.SetTexture(0, "displacementMaps2k", displacementMapArray2k);
+        shader.SetTexture(0, "displacementMaps1k", displacementMapArray1k);
+        shader.SetTexture(0, "displacementMaps512", displacementMapArray512k);
+        shader.SetTexture(0, "displacementMaps256", displacementMapArray256k);
+        shader.SetTexture(0, "displacementMaps128", displacementMapArray128k);
+        shader.SetTexture(0, "displacementMaps64", displacementMapArray64k);
+        shader.SetTexture(0, "displacementMaps32", displacementMapArray32k);
+        
+        //base diffuse color maps
+        Texture2DArray baseDiffuseColorMapArray16k = BuildBaseDiffuseColorMapArray(16384);
+        Texture2DArray baseDiffuseColorMapArray8k = BuildBaseDiffuseColorMapArray(8192);
+        Texture2DArray baseDiffuseColorMapArray4k = BuildBaseDiffuseColorMapArray(4096);
+        Texture2DArray baseDiffuseColorMapArray2k = BuildBaseDiffuseColorMapArray(2048);
+        Texture2DArray baseDiffuseColorMapArray1k = BuildBaseDiffuseColorMapArray(1024);
+        Texture2DArray baseDiffuseColorMapArray512 = BuildBaseDiffuseColorMapArray(512);
+        Texture2DArray baseDiffuseColorMapArray256 = BuildBaseDiffuseColorMapArray(256);
+        Texture2DArray baseDiffuseColorMapArray128 = BuildBaseDiffuseColorMapArray(128);
+        Texture2DArray baseDiffuseColorMapArray64 = BuildBaseDiffuseColorMapArray(64);
+        Texture2DArray baseDiffuseColorMapArray32 = BuildBaseDiffuseColorMapArray(32);
+
+        shader.SetTexture(0, "baseDiffuseColorMaps16k", baseDiffuseColorMapArray16k);
+        shader.SetTexture(0, "baseDiffuseColorMaps8k", baseDiffuseColorMapArray8k);
+        shader.SetTexture(0, "baseDiffuseColorMaps4k", baseDiffuseColorMapArray4k);
+        shader.SetTexture(0, "baseDiffuseColorMaps2k", baseDiffuseColorMapArray2k);
+        shader.SetTexture(0, "baseDiffuseColorMaps1k", baseDiffuseColorMapArray1k);
+        shader.SetTexture(0, "baseDiffuseColorMaps512", baseDiffuseColorMapArray512);
+        shader.SetTexture(0, "baseDiffuseColorMaps256", baseDiffuseColorMapArray256);
+        shader.SetTexture(0, "baseDiffuseColorMaps128", baseDiffuseColorMapArray128);
+        shader.SetTexture(0, "baseDiffuseColorMaps64", baseDiffuseColorMapArray64);
+        shader.SetTexture(0, "baseDiffuseColorMaps32", baseDiffuseColorMapArray32);
+
+        //base specular color maps
+        Texture2DArray baseSpecularColorMapArray16k = BuildBaseSpecularColorMapArray(16384, 0, -1);
+        Texture2DArray baseSpecularColorMapArray8k = BuildBaseSpecularColorMapArray(8192, 0, -1);
+        Texture2DArray baseSpecularColorMapArray4k1 = BuildBaseSpecularColorMapArray(4096, 0, 5);
+        Texture2DArray baseSpecularColorMapArray4k2 = BuildBaseSpecularColorMapArray(4096, 5, -1);
+        Texture2DArray baseSpecularColorMapArray2k1 = BuildBaseSpecularColorMapArray(2048, 0, 20);
+        Texture2DArray baseSpecularColorMapArray2k2 = BuildBaseSpecularColorMapArray(2048, 20, -1);
+        Texture2DArray baseSpecularColorMapArray1k = BuildBaseSpecularColorMapArray(1024, 0, -1);
+        Texture2DArray baseSpecularColorMapArray512 = BuildBaseSpecularColorMapArray(512, 0, -1);
+        Texture2DArray baseSpecularColorMapArray256 = BuildBaseSpecularColorMapArray(256, 0, -1);
+        Texture2DArray baseSpecularColorMapArray128 = BuildBaseSpecularColorMapArray(128, 0, -1);
+        Texture2DArray baseSpecularColorMapArray64 = BuildBaseSpecularColorMapArray(64, 0, -1);
+        Texture2DArray baseSpecularColorMapArray32 = BuildBaseSpecularColorMapArray(32, 0, -1);
+
+        shader.SetTexture(0, "baseSpecularColorMaps16k", baseSpecularColorMapArray16k);
+        shader.SetTexture(0, "baseSpecularColorMaps8k", baseSpecularColorMapArray8k);
+        shader.SetTexture(0, "baseSpecularColorMaps4k1", baseSpecularColorMapArray4k1);
+        shader.SetTexture(0, "baseSpecularColorMaps4k2", baseSpecularColorMapArray4k2);
+        shader.SetTexture(0, "baseSpecularColorMaps2k1", baseSpecularColorMapArray2k1);
+        shader.SetTexture(0, "baseSpecularColorMaps2k2", baseSpecularColorMapArray2k2);
+        shader.SetTexture(0, "baseSpecularColorMaps1k", baseSpecularColorMapArray1k);
+        shader.SetTexture(0, "baseSpecularColorMaps512", baseSpecularColorMapArray512);
+        shader.SetTexture(0, "baseSpecularColorMaps256", baseSpecularColorMapArray256);
+        shader.SetTexture(0, "baseSpecularColorMaps128", baseSpecularColorMapArray128);
+        shader.SetTexture(0, "baseSpecularColorMaps64", baseSpecularColorMapArray64);
+        shader.SetTexture(0, "baseSpecularColorMaps32", baseSpecularColorMapArray32);
+
+        //emission maps
+        Texture2DArray emissionColorMapArray16k = BuildEmissionColorMapArray(16384);
+        Texture2DArray emissionColorMapArray8k = BuildEmissionColorMapArray(8192);
+        Texture2DArray emissionColorMapArray4k = BuildEmissionColorMapArray(4096);
+        Texture2DArray emissionColorMapArray2k = BuildEmissionColorMapArray(2048);
+        Texture2DArray emissionColorMapArray1k = BuildEmissionColorMapArray(1024);
+        Texture2DArray emissionColorMapArray512 = BuildEmissionColorMapArray(512);
+        Texture2DArray emissionColorMapArray256 = BuildEmissionColorMapArray(256);
+        Texture2DArray emissionColorMapArray128 = BuildEmissionColorMapArray(128);
+        Texture2DArray emissionColorMapArray64 = BuildEmissionColorMapArray(64);
+        Texture2DArray emissionColorMapArray32 = BuildEmissionColorMapArray(32);
+
+        shader.SetTexture(0, "emissionColorMaps16k", emissionColorMapArray16k);
+        shader.SetTexture(0, "emissionColorMaps8k", emissionColorMapArray8k);
+        shader.SetTexture(0, "emissionColorMaps4k", emissionColorMapArray4k);
+        shader.SetTexture(0, "emissionColorMaps2k", emissionColorMapArray2k);
+        shader.SetTexture(0, "emissionColorMaps1k", emissionColorMapArray1k);
+        shader.SetTexture(0, "emissionColorMaps512", emissionColorMapArray512);
+        shader.SetTexture(0, "emissionColorMaps256", emissionColorMapArray256);
+        shader.SetTexture(0, "emissionColorMaps128", emissionColorMapArray128);
+        shader.SetTexture(0, "emissionColorMaps64", emissionColorMapArray64);
+        shader.SetTexture(0, "emissionColorMaps32", emissionColorMapArray32); 
+    }
+
+    private Texture2DArray BuildNormalMapArray(int savedResolution, int minIndex, int maxIndex)
+    {
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && settings.advancedSettings != null;
+
+        int targetResolution = Mathf.Min(savedResolution, MaterialManager.GetResolution(enableAdvancedSettings ? settings.advancedSettings.maxNormalMapResolution : settings.maxNormalMapResolution));
+
+        List<Texture2D> normalMaps;
+        if (MaterialManager.normalMaps.ContainsKey(savedResolution))
+        {
+            if (minIndex < MaterialManager.normalMaps[savedResolution].Count)
+            {
+                if (maxIndex > MaterialManager.normalMaps[savedResolution].Count)
+                {
+                    maxIndex = MaterialManager.normalMaps[savedResolution].Count;
+                }
+                if (maxIndex == -1)
+                {
+                    maxIndex = MaterialManager.normalMaps[savedResolution].Count;
+                }
+                normalMaps = MaterialManager.normalMaps[savedResolution].GetRange(minIndex, maxIndex - minIndex);
+            }
+            else
+            {
+                Texture2DArray tempArray = new Texture2DArray(4, 4, 1, TextureFormat.RGBA32, false);
+                Texture2D tempTex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+                Color[] blackPixels = new Color[16];
+                for (int i = 0; i < blackPixels.Length; i++) blackPixels[i] = Color.black;
+                tempTex.SetPixels(blackPixels);
+                tempTex.Apply();
+                Graphics.CopyTexture(tempTex, 0, 0, tempArray, 0, 0);
+                DestroyImmediate(tempTex);
+                return tempArray;
+            }
+        }
+        else
+        {
+            Texture2DArray tempArray = new Texture2DArray(4, 4, 1, TextureFormat.RGBA32, false);
+            Texture2D tempTex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            Color[] blackPixels = new Color[16];
+            for (int i = 0; i < blackPixels.Length; i++) blackPixels[i] = Color.black;
+            tempTex.SetPixels(blackPixels);
+            tempTex.Apply();
+            Graphics.CopyTexture(tempTex, 0, 0, tempArray, 0, 0);
+            DestroyImmediate(tempTex);
+            return tempArray;
+        }
+
+        if (normalMaps == null || normalMaps.Count == 0) return null;
+
+        Texture2DArray array = null;
+
+        RenderTexture rt = RenderTexture.GetTemporary(targetResolution, targetResolution, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+
+        Texture2D fallbackNormal = new Texture2D(2, 2, TextureFormat.ARGB32, false, true);
+                                                                                           
+        Color flatNormalColor = new Color(0.5f, 0.5f, 1.0f, 0.5f);
+        fallbackNormal.SetPixels(new Color[] { flatNormalColor, flatNormalColor, flatNormalColor, flatNormalColor });
+        fallbackNormal.Apply();
+
+        for (int i = 0; i < normalMaps.Count; i++)
+        {
+            Texture2D originalTex = normalMaps[i];
+
+            if (originalTex == null)
+            {
+                originalTex = fallbackNormal;
+            }
+
+            Texture2D readableTex = new Texture2D(targetResolution, targetResolution, TextureFormat.RGBA32, false, true);
+
+            Graphics.Blit(originalTex, rt);
+
+            RenderTexture.active = rt;
+            readableTex.ReadPixels(new Rect(0, 0, targetResolution, targetResolution), 0, 0);
+            readableTex.Apply();
+
+            readableTex.Compress(true);
+
+            if (array == null)
+            {
+                array = new Texture2DArray(targetResolution, targetResolution, normalMaps.Count, readableTex.format, false, true);
+            }
+
+            Graphics.CopyTexture(readableTex, 0, array, i);
+
+            DestroyImmediate(readableTex);
+        }
+
+        RenderTexture.active = null;
+        rt.Release();
+        RenderTexture.ReleaseTemporary(rt);
+        DestroyImmediate(fallbackNormal);
+
+        return array;
+    }
+    private Texture2DArray BuildDisplacementMapArray(int savedResolution)
+    {
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && settings.advancedSettings != null;
+
+        int targetResolution = Mathf.Min(savedResolution, MaterialManager.GetResolution(enableAdvancedSettings ? settings.advancedSettings.maxDisplacementMapResolution : settings.maxDisplacementMapResolution));
+
+        //find textures with appropiate resolution 
+        List<Texture2D> displacementMaps;
+        if (MaterialManager.displacementMaps.ContainsKey(savedResolution))
+        {
+            displacementMaps = MaterialManager.displacementMaps[savedResolution];
+        }
+        else
+        {
+            Texture2DArray tempArray = new Texture2DArray(1, 1, 1, TextureFormat.RFloat, 0, true);
+            tempArray.SetPixels(new Color[] { Color.clear }, 0, 0);
+            return tempArray;
+        }
+
+        if (displacementMaps == null || displacementMaps.Count == 0) return null;
+
+        Texture2DArray array = new Texture2DArray(targetResolution, targetResolution, displacementMaps.Count, TextureFormat.RFloat, false, true);
+
+        RenderTexture rt = RenderTexture.GetTemporary(targetResolution, targetResolution, 0, RenderTextureFormat.RFloat, RenderTextureReadWrite.Linear);
+
+        Texture2D readableTex = new Texture2D(targetResolution, targetResolution, TextureFormat.RFloat, false, true);
+
+        for (int i = 0; i < displacementMaps.Count; i++)
+        {
+            Texture2D originalTex = displacementMaps[i];
+
+            Graphics.Blit(originalTex, rt);
+
+            RenderTexture.active = rt;
+            readableTex.ReadPixels(new Rect(0, 0, targetResolution, targetResolution), 0, 0);
+            readableTex.Apply();
+
+            Graphics.CopyTexture(readableTex, 0, array, i);
+        }
+
+        DestroyImmediate(readableTex);
+        RenderTexture.active = null;
+        RenderTexture.ReleaseTemporary(rt);
+
+        return array;
+    }
+    private Texture2DArray BuildBaseSpecularColorMapArray(int savedResolution, int minIndex, int maxIndex)
+    {
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && settings.advancedSettings != null;
+
+        int targetResolution = Mathf.Min(savedResolution, MaterialManager.GetResolution(enableAdvancedSettings ? settings.advancedSettings.maxBaseSpecularColorMapResolution : settings.maxBaseSpecularColorMapResolution));
+
+        List<Texture2D> specularMaps;
+        if (MaterialManager.baseSpecularColorMaps.ContainsKey(savedResolution))
+        {
+            if (minIndex < MaterialManager.baseSpecularColorMaps[savedResolution].Count)
+            {
+                if (maxIndex > MaterialManager.baseSpecularColorMaps[savedResolution].Count)
+                {
+                    maxIndex = MaterialManager.baseSpecularColorMaps[savedResolution].Count;
+                }
+                if (maxIndex == -1)
+                {
+                    maxIndex = MaterialManager.baseSpecularColorMaps[savedResolution].Count;
+                }
+                specularMaps = MaterialManager.baseSpecularColorMaps[savedResolution].GetRange(minIndex, maxIndex - minIndex);
+            }
+            else
+            {
+                Texture2DArray tempArray = new Texture2DArray(4, 4, 1, TextureFormat.RGBA32, false);
+                Texture2D tempTex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+                Color[] blackPixels = new Color[16];
+                for (int i = 0; i < blackPixels.Length; i++) blackPixels[i] = Color.black;
+                tempTex.SetPixels(blackPixels);
+                tempTex.Apply();
+                Graphics.CopyTexture(tempTex, 0, 0, tempArray, 0, 0);
+                DestroyImmediate(tempTex);
+                return tempArray;
+            }
+        }
+        else
+        {
+            Texture2DArray tempArray = new Texture2DArray(4, 4, 1, TextureFormat.RGBA32, false);
+            Texture2D tempTex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            Color[] blackPixels = new Color[16];
+            for (int i = 0; i < blackPixels.Length; i++) blackPixels[i] = Color.black;
+            tempTex.SetPixels(blackPixels);
+            tempTex.Apply();
+            Graphics.CopyTexture(tempTex, 0, 0, tempArray, 0, 0);
+            DestroyImmediate(tempTex);
+            return tempArray;
+        }
+
+        if (specularMaps == null || specularMaps.Count == 0) return null;
+
+        Texture2DArray array = null;
+
+        for (int i = 0; i < specularMaps.Count; i++)
+        {
+            Texture2D originalTex = specularMaps[i] != null ? specularMaps[i] : Texture2D.blackTexture;
+
+            if (array == null)
+            {
+                array = new Texture2DArray(targetResolution, targetResolution, specularMaps.Count, originalTex.format, false, true);
+            }
+
+            Graphics.CopyTexture(originalTex, 0, array, i);
+        }
+
+        return array;
+    }
+    private Texture2DArray BuildBaseDiffuseColorMapArray(int savedResolution)
+    {
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && settings.advancedSettings != null;
+
+        int targetResolution = Mathf.Min(savedResolution, MaterialManager.GetResolution(enableAdvancedSettings ? settings.advancedSettings.maxBaseDiffuseColorMapResolution : settings.maxBaseDiffuseColorMapResolution));
+
+        //find textures with appropiate resolution
+        List<Texture2D> baseColorMaps;
+        if (MaterialManager.baseDiffuseColorMaps.ContainsKey(savedResolution))
+        {
+            baseColorMaps = MaterialManager.baseDiffuseColorMaps[savedResolution];
+        }
+        else
+        {
+            Texture2DArray tempArray = new Texture2DArray(4, 4, 1, TextureFormat.ARGB32, 0, false);
+            Texture2D tempTex = new Texture2D(4, 4, TextureFormat.ARGB32, false);
+            tempTex = Texture2D.blackTexture;
+            Graphics.CopyTexture(tempTex, 0, 0, tempArray, 0, 0);
+            return tempArray;
+        }
+
+        if (baseColorMaps == null || baseColorMaps.Count == 0) return null;
+
+        Texture2DArray array = null;
+
+        for (int i = 0; i < baseColorMaps.Count; i++)
+        {
+            Texture2D originalTex = baseColorMaps[i] != null ? baseColorMaps[i] : Texture2D.blackTexture;
+
+            if (array == null)
+            {
+                array = new Texture2DArray(targetResolution, targetResolution, baseColorMaps.Count, originalTex.format, false, false);
+            }
+
+            Graphics.CopyTexture(originalTex, 0, array, i);
+        }
+
+        return array;
+    }
+    private Texture2DArray BuildEmissionColorMapArray(int savedResolution)
+    {
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && settings.advancedSettings != null;
+
+        int targetResolution = Mathf.Min(savedResolution, MaterialManager.GetResolution(enableAdvancedSettings ? settings.advancedSettings.maxEmissionColorMapResolution : settings.maxEmissionColorMapResolution));
+
+        List<Texture2D> emissionMaps;
+        if (MaterialManager.emissionColorMaps.ContainsKey(savedResolution))
+        {
+            emissionMaps = MaterialManager.emissionColorMaps[savedResolution];
+        }
+        else
+        {
+            Texture2DArray tempArray = new Texture2DArray(4, 4, 1, TextureFormat.RGBA32, 0, false);
+            Texture2D tempTex = new Texture2D(4, 4, TextureFormat.RGBA32, 0, false);
+            tempTex = Texture2D.blackTexture;
+            Graphics.CopyTexture(tempTex, 0, 0, tempArray, 0, 0);
+            return tempArray;
+        }
+
+        if (emissionMaps == null || emissionMaps.Count == 0) return null;
+
+        Texture2DArray array = null;
+
+        RenderTexture rt = RenderTexture.GetTemporary(targetResolution, targetResolution, 0, RenderTextureFormat.ARGB32);
+
+        for (int i = 0; i < emissionMaps.Count; i++)
+        {
+            Texture2D originalTex = emissionMaps[i] != null ? emissionMaps[i] : Texture2D.blackTexture;
+
+            Graphics.Blit(originalTex, rt);
+
+            Texture2D readableTex = new Texture2D(targetResolution, targetResolution, TextureFormat.RGBA32, false, true);
+
+            RenderTexture.active = rt;
+            readableTex.ReadPixels(new Rect(0, 0, targetResolution, targetResolution), 0, 0);
+            readableTex.Apply();
+            readableTex.Compress(true);
+
+            if (array == null)
+            {
+                array = new Texture2DArray(targetResolution, targetResolution, emissionMaps.Count, readableTex.format, false, false);
+            }
+
+            Graphics.CopyTexture(readableTex, 0, array, i);
+            DestroyImmediate(readableTex);
+        }
+
+        RenderTexture.active = null;
+        RenderTexture.ReleaseTemporary(rt);
+
+        return array;
+    }
+    private void UpdateTextures()
+    {
+        //base color texture
+        if (baseColorTexture == null || baseColorTexture.width != Screen.width || baseColorTexture.height != Screen.height)
+        {
+            if (baseColorTexture != null) baseColorTexture.Release();
+
+            baseColorTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            baseColorTexture.enableRandomWrite = true;
+            baseColorTexture.Create();
+
+            threadGroups = new Vector2Int(Mathf.CeilToInt(Screen.width / 8.0f), Mathf.CeilToInt(Screen.height / 8.0f));
+        }
+        //diffuse radiance texture
+        if (diffuseRadianceTexture == null || diffuseRadianceTexture.width != Screen.width || diffuseRadianceTexture.height != Screen.height)
+        {
+            if (diffuseRadianceTexture != null) diffuseRadianceTexture.Release();
+
+            diffuseRadianceTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            diffuseRadianceTexture.enableRandomWrite = true;
+            diffuseRadianceTexture.Create();
+        }
+        //specular radiance texture
+        if (specularRadianceTexture == null || specularRadianceTexture.width != Screen.width || specularRadianceTexture.height != Screen.height)
+        {
+            if (specularRadianceTexture != null) specularRadianceTexture.Release();
+
+            specularRadianceTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            specularRadianceTexture.enableRandomWrite = true;
+            specularRadianceTexture.Create();
+        }
+        //direct radiance texture
+        if (directRadianceTexture == null || directRadianceTexture.width != Screen.width || directRadianceTexture.height != Screen.height)
+        {
+            if (directRadianceTexture != null) directRadianceTexture.Release();
+
+            directRadianceTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            directRadianceTexture.enableRandomWrite = true;
+            directRadianceTexture.Create();
+        }
+        //depth texture
+        if (depthTexture == null || depthTexture.width != Screen.width || depthTexture.height != Screen.height)
+        {
+            if (depthTexture != null) depthTexture.Release();
+
+            depthTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.RFloat, RenderTextureReadWrite.Linear);
+            depthTexture.enableRandomWrite = true;
+            depthTexture.Create();
+        }
+        //normal texture
+        if (normalTexture == null || normalTexture.width != Screen.width || normalTexture.height != Screen.height)
+        {
+            if (normalTexture != null) normalTexture.Release();
+
+            normalTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            normalTexture.enableRandomWrite = true;
+            normalTexture.Create();
+        }
+        //roughness texture
+        if (roughnessTexture == null || roughnessTexture.width != Screen.width || roughnessTexture.height != Screen.height)
+        {
+            if (roughnessTexture != null) roughnessTexture.Release();
+
+            roughnessTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.RFloat, RenderTextureReadWrite.Linear);
+            roughnessTexture.enableRandomWrite = true;
+            roughnessTexture.Create();
+        }
+        //specular texture
+        if (specularTexture == null || specularTexture.width != Screen.width || specularTexture.height != Screen.height)
+        {
+            if (specularTexture != null) specularTexture.Release();
+
+            specularTexture = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            specularTexture.enableRandomWrite = true;
+            specularTexture.Create();
+        }
+    }
+    private void UpdateAdvancedSettings()
+    {
+        AdvancedSettings advancedSettings = settings.advancedSettings;
+        //add and remove ray bounce settings
+        int numEffectiveRayBounces = advancedSettings.numMaxRayBounces + advancedSettings.numMaxTransparentRayBounces * (advancedSettings.transparentMedia ? 1 : 0);
+        if (advancedSettings.rayBounceSettings.Count != numEffectiveRayBounces)
+        {
+            //update ray bounce settings
+            while (advancedSettings.rayBounceSettings.Count < numEffectiveRayBounces)
+            {
+                advancedSettings.rayBounceSettings.Add(new RayBounceSettings());
+            }
+            while (advancedSettings.rayBounceSettings.Count > numEffectiveRayBounces)
+            {
+                advancedSettings.rayBounceSettings.RemoveAt(advancedSettings.rayBounceSettings.Count - 1);
+            }
+        }
+    }
+    private void SendDynamicData()
+    {
+        //general
+        shader.SetTexture(0, "baseColorTexture", baseColorTexture);
+        shader.SetTexture(0, "diffuseRadianceTexture", diffuseRadianceTexture);
+        shader.SetTexture(0, "specularRadianceTexture", specularRadianceTexture);
+        shader.SetTexture(0, "directRadianceTexture", directRadianceTexture);
+        shader.SetTexture(0, "depthTexture", depthTexture);
+        shader.SetTexture(0, "normalTexture", normalTexture);
+        shader.SetTexture(0, "roughnessTexture", roughnessTexture);
+        shader.SetTexture(0, "specularTexture", specularTexture);
+        cameraToWorldMatrix = Camera.main.cameraToWorldMatrix;
+        shader.SetMatrix("cameraToWorldMatrix", cameraToWorldMatrix);
+        inverseProjectionMatrix = Camera.main.projectionMatrix.inverse;
+        shader.SetMatrix("inverseProjectionMatrix", inverseProjectionMatrix);
+        shader.SetInt("sampleIndex", sampleIndex);
+        AdvancedSettings advancedSettings = settings.advancedSettings;
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && advancedSettings != null;
+        Texture2D skyboxTexture = null;
+        if (enableAdvancedSettings)
+        {
+            skyboxTexture = advancedSettings.skyboxTexture;
+        }
+        else
+        {
+            skyboxTexture = settings.skyboxTexture;
+        }
+        shader.SetVector("textureResolutions", new Vector4(Screen.width, Screen.height, settings.skyboxTexture.width, settings.skyboxTexture.height));
+        Vector2 pixelOffset;
+        if (enableAdvancedSettings)
+        {
+            if (advancedSettings.antiAliasing && advancedSettings.accumulateFrames)
+            {
+                pixelOffset = new Vector2(Random.value, Random.value);
+            }
+            else
+            {
+                pixelOffset = Vector2.zero;
+            }
+        }
+        else
+        {
+            if (settings.antiAliasing && settings.accumulateFrames)
+            {
+                pixelOffset = new Vector2(Random.value, Random.value);
+            }
+            else
+            {
+                pixelOffset = Vector2.zero;
+            }
+        }
+        shader.SetVector("pixelOffset", pixelOffset);
+
+        //post processing
+        shader.SetInt("viewMode", (int)settings.viewMode);
+        shader.SetInt("numSamplesPerFrame", enableAdvancedSettings ? advancedSettings.numSamplesPerFrame : settings.numSamplesPerFrame);
+        shader.SetInt("numMaxRayBounces", enableAdvancedSettings ? advancedSettings.numMaxRayBounces : settings.numMaxRayBounces);
+        shader.SetInt("numMaxTransparentRayBounces", enableAdvancedSettings ? 
+            advancedSettings.numMaxRayBounces + (advancedSettings.transparentMedia ? 1 : 0) * advancedSettings.numMaxTransparentRayBounces :
+            settings.numMaxRayBounces + (settings.transparentMedia ? 1 : 0) * settings.numMaxTransparentRayBounces);
+
+        rayBounceSettings.Clear();
+        if (enableAdvancedSettings)
+        {
+            foreach (RayBounceSettings rayBounceSetting in advancedSettings.rayBounceSettings)
+            {
+                ComputeRayBounceSettings computeRayBounceSetting = new ComputeRayBounceSettings();
+                computeRayBounceSetting.numSkyboxRays = rayBounceSetting.numSkyboxRays;
+                computeRayBounceSetting.numLightRays = rayBounceSetting.numLightRays;
+                computeRayBounceSetting.minLuminance = rayBounceSetting.minLuminance;
+                computeRayBounceSetting.minLuminanceProbability = rayBounceSetting.minLuminanceProbability;
+                computeRayBounceSetting.maxLuminance = rayBounceSetting.maxLuminance;
+                rayBounceSettings.Add(computeRayBounceSetting);
+            }
+        }
+        else
+        {  
+            for (int i = 0; i < settings.numMaxRayBounces + (settings.transparentMedia ? 1 : 0) * settings.numMaxTransparentRayBounces; i++)
+            {
+                ComputeRayBounceSettings computeRayBounceSettings = new ComputeRayBounceSettings();
+                if (i < settings.numMaxSkyboxRays)
+                {
+                    computeRayBounceSettings.numSkyboxRays = 1;
+                }
+                else
+                {
+                    computeRayBounceSettings.numSkyboxRays = 0;
+                }
+                if (i < settings.numMaxLightRays)
+                {
+                    computeRayBounceSettings.numLightRays = 1;
+                }
+                else
+                {
+                    computeRayBounceSettings.numLightRays = 0;
+                }
+                computeRayBounceSettings.minLuminance = settings.minLuminance;
+                computeRayBounceSettings.minLuminanceProbability = settings.minLuminanceProbability;
+                computeRayBounceSettings.maxLuminance = settings.maxLuminance;
+
+                this.rayBounceSettings.Add(computeRayBounceSettings);
+            }
+        }
+
+        //shader.SetFloat("minLuminance1", settings.minLuminance1);
+        //shader.SetFloat("minLuminance2", settings.minLuminance2);
+        //shader.SetFloat("minLuminance3", settings.minLuminance3);
+        //shader.SetFloat("maxLuminance1", settings.maxLuminance1);
+        //shader.SetFloat("maxLuminance2", settings.maxLuminance2);
+        //shader.SetFloat("maxLuminance3", settings.maxLuminance3);
+
+        //scene
+        shader.SetBool("ground", enableAdvancedSettings ? advancedSettings.ground : settings.ground);
+        shader.SetBool("fog", enableAdvancedSettings ? advancedSettings.fog : settings.fog);
+        shader.SetVector("fogExtinction", enableAdvancedSettings ? advancedSettings.fogExtinction : settings.fogExtinction);
+        shader.SetVector("fogInScattering", enableAdvancedSettings ? advancedSettings.fogInScattering : settings.fogInScattering);
+
+        //materials
+        shader.SetBool("normalMapping", enableAdvancedSettings ? advancedSettings.normalMapping : settings.normalMapping);
+        shader.SetFloat("normalMappingStrength", enableAdvancedSettings ? advancedSettings.normalMappingStrength : settings.normalMappingStrength);
+        shader.SetBool("clearCoats", enableAdvancedSettings ? advancedSettings.clearCoats : settings.clearCoats);
+        shader.SetBool("sheen", enableAdvancedSettings ? advancedSettings.sheen : settings.sheen);
+        shader.SetBool("transparentMedia", enableAdvancedSettings ? advancedSettings.transparentMedia : settings.transparentMedia);
+        shader.SetBool("thinSurfaces", enableAdvancedSettings ? advancedSettings.thinSurfaces : settings.thinSurfaces);
+        shader.SetVector("chlorophyllTint", enableAdvancedSettings ? advancedSettings.chlorophyllTint : settings.chlorophyllTint);
+        shader.SetFloat("raySurfaceOffset", enableAdvancedSettings ? advancedSettings.raySurfaceOffset : settings.raySurfaceOffset);
+
+        //light sources
+        shader.SetFloat("relativeSkyboxIntensity", enableAdvancedSettings ? advancedSettings.relativeSkyboxIntensity : settings.relativeSkyboxIntensity);
+        shader.SetBool("skyboxRays", enableAdvancedSettings ? advancedSettings.skyboxRays : settings.skyboxRays);
+        shader.SetFloat("skyboxRotation", (enableAdvancedSettings ? advancedSettings.skyboxRotation : settings.skyboxRotation) * Mathf.Deg2Rad);
+        //shader.SetInt("numMaxSkyboxRays", enableAdvancedSettings ? advancedSettings.numMaxTransparentRayBounces : enableAdvancedSettings ? advancedSettings.ground : settings.ground);
+        shader.SetFloat("relativeLightSourceEmission", enableAdvancedSettings ? advancedSettings.relativeLightSourceEmission : settings.relativeLightSourceEmission);
+        shader.SetBool("lightRays", enableAdvancedSettings ? advancedSettings.lightRays : settings.lightRays);
+        shader.SetFloat("maxLightSourceDistance", enableAdvancedSettings ? advancedSettings.maxLightSourceDistance : settings.maxLightSourceDistance);
+        //shader.SetInt("numMaxLightRays", settings.numMaxLightRays);
+        shader.SetInt("numRandomTriangleSearches", enableAdvancedSettings ? advancedSettings.numRandomTriangleSearches : settings.numRandomTriangleSearches);
+
+        //camera effects
+        shader.SetBool("depthOfField", enableAdvancedSettings ? advancedSettings.depthOfField : settings.depthOfField);
+        shader.SetFloat("focusDistance", enableAdvancedSettings ? advancedSettings.focusDistance : settings.focusDistance);
+        shader.SetFloat("defocusStrength", enableAdvancedSettings ? advancedSettings.defocusStrength : settings.defocusStrength);
+
+        //debug
+        shader.SetFloat("debugFloat1", settings.debugFloat1);
+        shader.SetFloat("debugFloat2", settings.debugFloat2);
+        shader.SetFloat("debugFloat3", settings.debugFloat3);
+        shader.SetFloat("debugFloat4", settings.debugFloat4);
+        shader.SetInt("debugInt1", settings.debugInt1);
+        shader.SetInt("debugInt2", settings.debugInt2);
+        shader.SetInt("debugInt3", settings.debugInt3);
+        shader.SetBool("debugBool1", settings.debugBool1);
+        shader.SetBool("debugBool2", settings.debugBool2);
+        shader.SetBool("debugBool3", settings.debugBool3);
+        shader.SetVector("debugVector1", settings.debugVector1);
+        shader.SetVector("debugVector2", settings.debugVector2);
+    }
+
+    //main loops
+    void Start()
+    {
+        //init variables
+        sampleIndex = 0;
+        lastCameraPosition = Camera.main.transform.position;
+        lastCameraRotation = Camera.main.transform.rotation;
+        channelPackingMaterial = new Material(channelPacking);
+        objectUpdateCooldown = 0;
+        //Debug.Log(Time.time);
+        InitMeshLists();
+
+        //update advanced settings
+        if (settings.enableAdvancedSettings && settings.advancedSettings != null)
+        {
+            UpdateAdvancedSettings();
+        }
+        //Debug.Log(Time.time);
+
+        /*Debug.Log($"numParentObjects: {numParentObjects}");
+        Debug.Log($"numTriangles: {numTriangles}");
+        Debug.Log($"numVertices: {numVertices}");
+        Debug.Log($"numNodes: {numNodes}");
+        Debug.Log($"numMaterials: {numMaterials}");
+        Debug.Log($"numRootNodes: {numRootNodes}");
+        Debug.Log($"numEmissionTriangleIndices: {emissionTriangleIndices.Count}");*/
+        /*foreach (ComputeMaterial mat in MaterialManager.materialData)
+        {
+            Debug.Log($"{mat.baseRoughness}, {mat.baseSpecularColor}, {mat.baseDiffuseColorMapIndex}");
+        }*/
+
+        /*foreach (ComputeObject obj in objects)
+        {
+            Debug.Log(obj.rootNodeIndex);
+            Debug.Log(obj.firstEmissionTriangleIndex);
+            Debug.Log(obj.numEmissionTriangleIndices);
+            Debug.Log(obj.localToWorldMatrix);
+            Debug.Log(obj.worldToLocalMatrix);
+        }*/
+        InitComputeBuffers();
+        //Debug.Log(Time.time);
+        SendConstantData();
+        //Debug.Log(Time.time);
+        /*LogNumTextures(32);
+        LogNumTextures(64);
+        LogNumTextures(128);
+        LogNumTextures(256);
+        LogNumTextures(512);
+        LogNumTextures(1024);
+        LogNumTextures(2048);
+        LogNumTextures(4096);
+        LogNumTextures(8192);
+        LogNumTextures(16384);*/
+    }
+    void OnRenderImage(RenderTexture src, RenderTexture dest)
+    {
+        //update material data
+        if (settings.updateMaterials)
+        {
+            MaterialManager.UpdateMaterialData();
+            materialDataBuffer.SetData(MaterialManager.materialData);
+        }
+        //update objects
+        if (settings.updateObjects && Time.time - objectUpdateCooldown > settings.cycleTime)
+        {
+            UpdateObjects();
+            objectUpdateCooldown = Time.time;
+        }
+        //update advanced settings
+        bool enableAdvancedSettings = settings.enableAdvancedSettings && settings.advancedSettings != null;
+        if (enableAdvancedSettings)
+        {
+            UpdateAdvancedSettings();
+        }
+
+        //UpdateObjectPositions();
+        UpdateTextures();
+        //check for camera movement
+        if (!(enableAdvancedSettings ? settings.advancedSettings.accumulateFrames : settings.accumulateFrames) || lastCameraPosition != Camera.main.transform.position || lastCameraRotation != Camera.main.transform.rotation)
+        {
+            sampleIndex = 0;
+            lastCameraPosition = Camera.main.transform.position;
+            lastCameraRotation = Camera.main.transform.rotation;
+        }
+
+        SendDynamicData();
+        //update ray bounce settings buffer
+        if (rayBounceSettings.Count != rayBounceSettingsBuffer.count)
+        {
+            if (rayBounceSettingsBuffer != null) rayBounceSettingsBuffer.Release();
+
+            if (rayBounceSettings.Count == 0 || rayBounceSettings == null)
+            {
+                ComputeRayBounceSettings[] tempRayBounceSettings = { new ComputeRayBounceSettings() };
+                rayBounceSettingsBuffer = new ComputeBuffer(1, System.Runtime.InteropServices.Marshal.SizeOf<ComputeRayBounceSettings>());
+                rayBounceSettingsBuffer.SetData(tempRayBounceSettings);
+            }
+            else
+            {
+                rayBounceSettingsBuffer = new ComputeBuffer(rayBounceSettings.Count, System.Runtime.InteropServices.Marshal.SizeOf<ComputeRayBounceSettings>());
+                rayBounceSettingsBuffer.SetData(rayBounceSettings);
+            }
+            shader.SetBuffer(0, "rayBounceSettings", rayBounceSettingsBuffer);
+        }
+
+        if (rayBounceSettings.Count != 0 && rayBounceSettings != null)
+        {
+            rayBounceSettingsBuffer.SetData(rayBounceSettings);
+        }
+
+        shader.Dispatch(0, threadGroups.x, threadGroups.y, 1);
+
+        Graphics.Blit(baseColorTexture, dest);
+
+        sampleIndex++;
+    }
+    void OnDisable()
+    {
+        //destroy materials
+        if (channelPackingMaterial != null) DestroyImmediate(channelPackingMaterial);
+
+        //release render textures
+        if (baseColorTexture != null) baseColorTexture.Release();
+        if (diffuseRadianceTexture != null) diffuseRadianceTexture.Release();
+        if (specularRadianceTexture != null) specularRadianceTexture.Release();
+        if (directRadianceTexture != null) directRadianceTexture.Release();
+        if (depthTexture != null) depthTexture.Release();
+        if (normalTexture != null) normalTexture.Release();
+        if (roughnessTexture != null) roughnessTexture.Release();
+        if (specularTexture != null) specularTexture.Release();
+
+        //release buffers
+        if (verticesBuffer != null)
+        {
+            verticesBuffer.Release();
+            verticesBuffer = null;
+        }
+        if (trianglesBuffer != null)
+        {
+            trianglesBuffer.Release();
+            trianglesBuffer = null;
+        }
+        if (normalsBuffer != null)
+        {
+            normalsBuffer.Release();
+            normalsBuffer = null;
+        }
+        if (uvsBuffer != null)
+        {
+            uvsBuffer.Release();
+            uvsBuffer = null;
+        }
+        if (materialIndicesBuffer != null)
+        {
+            materialIndicesBuffer.Release();
+            materialIndicesBuffer = null;
+        }
+        if (materialDataBuffer != null)
+        {
+            materialDataBuffer.Release();
+            materialDataBuffer = null;
+        }
+        if (nodesBuffer != null)
+        {
+            nodesBuffer.Release();
+            nodesBuffer = null;
+        }
+        if (objectsBuffer != null)
+        {
+            objectsBuffer.Release();
+            objectsBuffer = null;
+        }
+        if (emissionTriangleIndicesBuffer != null)
+        {
+            emissionTriangleIndicesBuffer.Release();
+            emissionTriangleIndicesBuffer = null;
+        }
+        if (rayBounceSettingsBuffer != null)
+        {
+            rayBounceSettingsBuffer.Release();
+            rayBounceSettingsBuffer = null;
+        }
+    }
+}

@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ff1c83bcba16baa41a91c609602c7035, type: 3}
+  m_Name: DataContainer
+  m_EditorClassIdentifier: Assembly-CSharp::DataContainer
+  modelNames:
+  - Porsche Turbo
+  - San Miguel
+  - Measure One
+  - Exterior
+  - Interior
+  - Cuda
+  - Alfa Romeo
+  - Sponza
+  meshDatas:
+  - {fileID: 11400000, guid: e059a82fc8432dc44a9b3972dfc5a6f1, type: 2}
+  - {fileID: 11400000, guid: de0755c440f09814ca92372a91620bb0, type: 2}
+  - {fileID: 11400000, guid: 351e132996cb39640a27b9a87ae96d11, type: 2}
+  - {fileID: 11400000, guid: 6353eeb52fc4d0e4e859c48476eef955, type: 2}
+  - {fileID: 11400000, guid: b37ee358bdc546b46aa142a9d0d7e57f, type: 2}
+  - {fileID: 11400000, guid: b542f9ab1c1297d40bbbc9aa4a612bfc, type: 2}
+  - {fileID: 11400000, guid: 3b9ce806350450144b110c6d083f95a7, type: 2}
+  - {fileID: 11400000, guid: b675bf088ea849544b52f62c682296be, type: 2}

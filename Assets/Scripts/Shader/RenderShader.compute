@@ -1,0 +1,897 @@
+#include "Common.hlsl"
+#include "TextureSampling.hlsl"
+#include "Shading.hlsl"
+
+#pragma kernel Render
+
+//textures
+RWTexture2D<float4> baseColorTexture;
+RWTexture2D<float4> diffuseRadianceTexture;
+RWTexture2D<float4> specularRadianceTexture;
+RWTexture2D<float4> directRadianceTexture;
+RWTexture2D<float> depthTexture;
+RWTexture2D<float4> normalTexture;
+RWTexture2D<float4> roughnessTexture;
+RWTexture2D<float4> specularTexture;
+
+//methods
+Ray CreateCameraRay(float2 uv, inout uint seedState)
+{
+    Ray ray;
+    float u = RandomFloat(seedState);
+    //calculate global camera position
+    float3 previousRayOrigin = mul(previousCameraToWorldMatrix, float4(0, 0, 0, 1)).xyz;
+    float3 currentRayOrigin = mul(cameraToWorldMatrix, float4(0, 0, 0, 1)).xyz;
+    ray.origin = lerp(previousRayOrigin, currentRayOrigin, u);
+    //calculate local ray direction
+    float2 ndcPosition = uv * 2 - 1;
+    float4 clipSpacePosition = mul(inverseProjectionMatrix, float4(ndcPosition, 1, 1));
+    float3 viewSpacePosition = clipSpacePosition.xyz / clipSpacePosition.w;
+    //calculate global ray direction
+    float3 previousWorldSpaceDirection = normalize(mul(previousCameraToWorldMatrix, float4(viewSpacePosition, 0)).xyz);
+    float3 currentWorldSpaceDirection = normalize(mul(cameraToWorldMatrix, float4(viewSpacePosition, 0)).xyz);
+    float3 worldSpaceDirection = normalize(Slerp(previousWorldSpaceDirection, currentWorldSpaceDirection, u));
+    
+    if (depthOfField)
+    {
+        float3 focusPoint = ray.origin + worldSpaceDirection * focusDistance;
+        //create random point in circle
+        float2 defocusJitter = GetRandomPointInCircle(seedState) * defocusStrength;
+        
+        float3 originOffset = cameraToWorldMatrix[1].xyz * defocusJitter.y + cameraToWorldMatrix[0].xyz * defocusJitter.x;
+        ray.origin += originOffset;
+
+        //float2 jitter = GetRandomPointInCircle(seedState) * divergenceStrength * 0.001;
+        //float3 jitteredDirection = worldSpaceDirection + cameraToWorldMatrix[1].xyz * jitter.y + cameraToWorldMatrix[0].xyz * jitter.x;
+        
+        ray.direction = normalize(focusPoint - ray.origin);
+    }
+    else
+    {
+        ray.direction = worldSpaceDirection;
+    }
+
+    ray.throughput = float3(1, 1, 1);
+    ray.radiance = float3(0, 0, 0);
+    
+    ray.inMedium = false;
+    
+    ray.radianceType = 3;
+    
+    return ray;
+}
+bool RefractRay(float3 direction, float3 normal, float n_0, float n_1, out float3 l)
+{
+    float mu = n_0 / n_1;
+    
+    float cosTheta = max(abs(dot(normal, direction)), 0.0001);
+    
+    float discriminant = 1 - mu * mu * max(1 - cosTheta * cosTheta, 0);
+    
+    if (discriminant < 0)
+    {
+        //total reflection
+        l = reflect(direction, normal);
+        return true;
+    }
+    
+    float bracketTerm = mu * cosTheta - sqrt(discriminant);
+    
+    l = normalize(mu * direction + bracketTerm * normal);
+    
+    return false;
+}
+
+bool BounceRay(inout Ray ray, int triangleIndex, float3 geoNormal, float3 barycentricCoordinates, inout uint seedState, int i, out int triTests, out float2 uv, float minT, inout int nonTransparentIndex, int objectIndex, inout float3 baseColor, uint2 id, out float materialPDF, float lastMaterialPDF)
+{
+    triTests = 0;
+    materialPDF = 1;
+  
+    Object object = objects[objectIndex];
+
+    float3 v = -ray.direction;
+    
+    Material material = materialData[materialIndices[triangleIndex]];
+    
+    uv = uvs[triangles[3 * triangleIndex]] * barycentricCoordinates.z + uvs[triangles[3 * triangleIndex + 1]] * barycentricCoordinates.x + uvs[triangles[3 * triangleIndex + 2]] * barycentricCoordinates.y;
+    
+    bool hitTriangleBackside = false;
+    if (dot(v, geoNormal) < 0.00001)
+    {
+        float3 flatNormal = normalize((normals[triangles[3 * triangleIndex]] + normals[triangles[3 * triangleIndex + 1]] + normals[triangles[3 * triangleIndex + 2]]) / 3);
+        if (dot(flatNormal, v) < 0.0001)
+        {
+             //hit from backside of triangle
+            geoNormal *= -1;
+       
+            hitTriangleBackside = true;
+        }
+        else
+        {
+            //hid object edge
+            geoNormal = flatNormal;
+        }
+    }
+    
+    float3 originalShadingNormal = geoNormal;
+    float3 shadingNormal = geoNormal;
+  
+    //normal map
+    if (normalMapping && material.normalMapIndex.x > -1)
+    {
+        originalShadingNormal = GetNormalFromNormalMap(geoNormal, uv, material);
+        
+        if (dot(v, originalShadingNormal) > 0.00001)
+        {
+            shadingNormal = originalShadingNormal;
+        }
+    }
+    //set normal texture
+    if (i == 0)
+    {
+        normalTexture[id.xy] = float4(shadingNormal, 0);
+    }
+
+    //base diffuse color map
+    if (material.baseDiffuseColorMapIndex.x > -1)
+    {
+        material.baseDiffuseColor = SampleBaseDiffuseColorMaps(uv, material.baseDiffuseColorMapIndex, material.baseDiffuseColorMapTilingFrequency).xyz;
+    }
+    //depth texture
+    if (nonTransparentIndex == 0)
+    {
+        depthTexture[id.xy] = minT;
+    }
+  
+    //base specular color map
+    if (material.baseSpecularColorMapIndex.x > -1)
+    {
+        float4 baseSpecularColor = SampleBaseSpecularColorMaps(uv, material.baseSpecularColorMapIndex, material.baseSpecularColorMapTilingFrequency);
+        material.baseSpecularColor = max(baseSpecularColor.xyz, 0.02);
+        
+        material.baseRoughness *= baseSpecularColor.w;
+        material.baseRoughness = max(material.baseRoughness, 0.014);
+    }
+    else
+    {
+        material.baseRoughness = max(material.baseRoughness, 0.014);
+    }
+  
+    //set roughness texture
+    if (i == 0)
+    {
+        baseColor = material.baseDiffuseColor;
+        roughnessTexture[id.xy] = material.baseRoughness;
+
+        specularTexture[id.xy] = float4(material.baseSpecularColor, 0);
+    }
+    
+    //importance sampling
+    float3 l = float3(0, 0, 0);
+    int samplingMethod = 0;
+    if (!clearCoats)
+    {
+        material.clearCoatWeight = 0;
+    }
+    if (!sheen)
+    {
+        material.sheenWeight = 0;
+    }
+    if (!thinSurfaces)
+    {
+        material.thinVolume = false;
+    }
+    
+    if (material.isTransparent && transparentMedia)
+    {
+        if (material.thinVolume)
+        {
+            //transparent thin volume
+            ray.radianceType = 2;
+                
+            float fresnel = Fresnel(v, shadingNormal, material.baseSpecularColor).x;
+
+            float u = RandomFloat(seedState);
+        
+            if (u < fresnel)
+            {
+                //reflection
+                l = reflect(ray.direction, originalShadingNormal);
+                ray.origin += geoNormal * raySurfaceOffset;
+                ray.direction = l;
+                //safety clamp
+                //end if num max non transparent bounce reached
+                if (nonTransparentIndex >= numMaxRayBounces - 1)
+                    return false;
+    
+                return true;
+            }
+            //transmission
+            ray.origin -= geoNormal * raySurfaceOffset;
+            
+            //end if num max non transparent bounce reached
+            if (nonTransparentIndex >= numMaxRayBounces - 1)
+                return false;
+            
+            //absorb light
+            float sqrtTerm = sqrt(material.baseSpecularColor.x);
+            float n_1 = (1 + sqrtTerm) / (1 - sqrtTerm);
+            
+            float cosThetaV = dot(v, shadingNormal);
+            float cosThetaRefractedV = sqrt(max(1 - 1 / (n_1 * n_1) * (1 - cosThetaV * cosThetaV), 0));
+            
+            float3 absorption = exp(max(log(max(0.1, 0.001f)) / cosThetaRefractedV, -10));
+            //ray.throughput *= absorption;
+            
+            //roussian roulette
+            float maxThroughput = max(ray.throughput.x, max(ray.throughput.y, ray.throughput.z));
+            float survivalProbability = max(maxThroughput, minSurvivalProbability);
+            if (RandomFloat(seedState) > survivalProbability)
+                return false;
+            
+            ray.throughput /= survivalProbability;
+            
+            return true;
+        }
+        //transparant volume
+        float n_0 = 1;
+        float sqrtTerm = sqrt(material.baseSpecularColor.x);
+        float n_1 = (1 + sqrtTerm) / (1 - sqrtTerm);
+        if (hitTriangleBackside)
+        {
+            float temp = n_0;
+            n_0 = n_1;
+            n_1 = temp;
+        }
+        
+        ray.radianceType = 2;
+        bool totalReflection = RefractRay(ray.direction, originalShadingNormal, n_0, n_1, l);
+        
+        if (totalReflection)
+        {
+            //total reflection
+            ray.direction = l;
+            ray.origin += geoNormal * raySurfaceOffset;
+            //end if num max non transparent bounce reached
+            if (nonTransparentIndex >= numMaxRayBounces - 1)
+                return false;
+    
+            return true;
+        }
+       
+        float cosThetaIn = max(abs(dot(v, shadingNormal)), 0.0001);
+
+        float cosThetaOut = sqrt(1 - pow(n_0 / n_1, 2) * (1 - cosThetaIn * cosThetaIn));
+
+        float orthogonalReflection = pow((n_0 * cosThetaIn - n_1 * cosThetaOut) / (n_0 * cosThetaIn + n_1 * cosThetaOut), 2);
+        float parallelReflection = pow((n_1 * cosThetaIn - n_0 * cosThetaOut) / (n_1 * cosThetaIn + n_0 * cosThetaOut), 2);
+        
+        float fresnel = (orthogonalReflection + parallelReflection) * 0.5;
+ 
+        float u = RandomFloat(seedState);
+        
+        if (u < fresnel)
+        {
+            //reflection
+            l = reflect(ray.direction, originalShadingNormal);
+            ray.origin += geoNormal * raySurfaceOffset;
+            ray.direction = l;
+            //safety clamp
+            //end if num max non transparent bounce reached
+            if (nonTransparentIndex >= numMaxRayBounces - 1)
+                return false;
+    
+            return true;
+        }
+        //refraction
+        ray.direction = l;
+        ray.origin -= geoNormal * raySurfaceOffset;
+        //end if num max non transparent bounce reached
+        if (nonTransparentIndex >= numMaxRayBounces - 1)
+            return false;
+
+        //roussian roulette
+        float maxThroughput = max(ray.throughput.x, max(ray.throughput.y, ray.throughput.z));
+        float survivalProbability = max(maxThroughput, minSurvivalProbability);
+        if (RandomFloat(seedState) > survivalProbability)
+            return false;
+            
+        ray.throughput /= survivalProbability;
+        
+        return true;
+    }
+    
+    float clearCoatProbability = 0;
+    float sheenProbability = 0;
+    float surfaceSpecularProbability = 0;
+    float surfaceDiffuseProbability = 0;
+    float volumeDiffuseProbability = 0;
+    float volumeSpecularProbability = 0;
+    
+    float totalProbability = 0;
+    float transmission = 1;
+    if (material.clearCoatWeight != 0)
+    { 
+        material.clearCoatRoughness = max(material.clearCoatRoughness, 0.014);
+        
+        float clearCoatSpecular = pow((material.clearCoatRefractiveIndex - 1) / (material.clearCoatRefractiveIndex + 1), 2);
+        float3 clearCoatFresnel = Fresnel(v, shadingNormal, clearCoatSpecular);
+        clearCoatProbability = saturate(dot(clearCoatFresnel, float3(0.2126, 0.7152, 0.0722))) * material.clearCoatWeight;
+   
+        totalProbability += clearCoatProbability;
+        transmission *= 1 - clearCoatProbability;
+    }
+    if (material.sheenWeight != 0)
+    {
+        float sheenGrazing = pow(abs(1 - max(dot(v, shadingNormal), 0.0001)), 1 / (2 * material.sheenRoughness + 0.5));
+        float sheenWeight = material.sheenWeight * saturate(dot(material.sheenTint * material.baseDiffuseColor, float3(0.2126, 0.7152, 0.0722))) * sheenGrazing;
+        sheenProbability = sheenWeight * transmission;
+        
+        totalProbability += sheenProbability;
+        transmission *= 1 - sheenWeight;
+    }
+    
+    float3 baseFresnel = Fresnel(v, shadingNormal, material.baseSpecularColor);
+    float baseFresnelLuminance = saturate(dot(baseFresnel, float3(0.2126, 0.7152, 0.0722)));
+    surfaceSpecularProbability = baseFresnelLuminance * transmission;
+    
+    totalProbability += surfaceSpecularProbability;
+    transmission *= 1 - baseFresnelLuminance;
+    
+    if (material.thinVolume)
+    {
+        surfaceDiffuseProbability = transmission * (1 - material.transmissionWeight) * dot(material.baseDiffuseColor, float3(0.2126, 0.7152, 0.0722));
+        totalProbability += surfaceDiffuseProbability;
+        transmission *= material.transmissionWeight;
+        volumeSpecularProbability = transmission * (1 - material.diffuseTransmissionWeight);
+        totalProbability += volumeSpecularProbability;
+        volumeDiffuseProbability = transmission * material.diffuseTransmissionWeight * dot(clamp(exp(chlorophyllTint * log(material.baseDiffuseColor)), 0, 1), float3(0.2126, 0.7152, 0.0722));
+        totalProbability += volumeDiffuseProbability;
+    }
+    else
+    {
+        surfaceDiffuseProbability = transmission * dot(material.baseDiffuseColor, float3(0.2126, 0.7152, 0.0722));
+        totalProbability += surfaceDiffuseProbability;
+    }
+    
+    //normalize probabilities
+    float normalizationFactor = 1 / totalProbability;
+    clearCoatProbability *= normalizationFactor;
+    sheenProbability *= normalizationFactor;
+    surfaceSpecularProbability *= normalizationFactor;
+    surfaceDiffuseProbability *= normalizationFactor;
+    volumeSpecularProbability *= normalizationFactor;
+    volumeDiffuseProbability *= normalizationFactor;
+
+    l = GetSamplingDirection(samplingMethod, shadingNormal, v, material, seedState, clearCoatProbability, sheenProbability, surfaceSpecularProbability, surfaceDiffuseProbability, volumeSpecularProbability);
+    
+    materialPDF = GetMaterialPDF(samplingMethod, shadingNormal, v, l, material, clearCoatProbability, sheenProbability, surfaceSpecularProbability, surfaceDiffuseProbability, volumeSpecularProbability, volumeDiffuseProbability);
+    
+  
+    //skybox ray
+    if (skyboxRays)
+    {
+        SkyboxRay(ray, geoNormal, shadingNormal, material, seedState, clearCoatProbability, sheenProbability, surfaceSpecularProbability, surfaceDiffuseProbability, volumeSpecularProbability, volumeDiffuseProbability);
+    }
+    //light ray
+    bool hitLight = false;
+    float directLightPDF = 0;
+    if (lightRays && numLightNodes > 1)
+    {
+        LightRay(ray, geoNormal, shadingNormal, minT, object, seedState, material, hitLight, clearCoatProbability, sheenProbability, surfaceSpecularProbability, surfaceDiffuseProbability, volumeSpecularProbability, volumeDiffuseProbability);
+    }
+    
+    //emission map
+    if (material.emissionColorMapIndex.x > -1)
+    {
+        material.emissionColor *= SampleEmissionColorMaps(uv, material.emissionColorMapIndex, material.baseDiffuseColorMapTilingFrequency);
+    }
+
+    //light source hit
+    /*if (material.relativeEmissionStrength != 0 && any(material.emissionColor > 0) && relativeLightSourceEmission != 0 && (nonTransparentIndex == 0 || lightTreeMIS))
+    {
+        LightNode node = lightNodes[object.rootLightNodeIndex];
+        int binaryPath = binaryPaths[triangleIndex];
+    
+        if ((binaryPath << 0))
+        {
+            ray.radiance = float3(1, 0, 0);
+        }
+        else
+        {
+            ray.radiance = float3(0, 0, 0);
+        }
+        return true;
+            
+        //calculate material ray weight
+        float materialRayWeight = 1;
+        if (lightRays && nonTransparentIndex != 0)
+        {
+            //create light ray
+            Ray lightRay;
+            lightRay.origin = ray.origin - ray.direction * minT + raySurfaceOffset * geoNormal;
+            lightRay.direction = ray.direction;
+            lightRay.throughput = float3(1, 1, 1);
+            lightRay.radiance = float3(0, 0, 0);
+            lightRay.radianceType = 0;
+    
+            //traverse light tree
+            //set node to root node
+            LightNode node = lightNodes[object.rootLightNodeIndex];
+            int binaryPath = binaryPaths[triangleIndex];
+    
+            if (((binaryPath >> debugInt1) & 1u) == 0u) //only works for 1 object
+            {
+                ray.radiance = float3(1, 0, 0);
+            }
+            else
+            {
+                ray.radiance = float3(0, 0, 0);
+            }
+            return true;
+            
+            
+            float4x4 worldToLocalMatrix = object.worldToLocalMatrix;
+            float4x4 localToWorldMatrix = object.localToWorldMatrix;
+
+            float3 localOrigin = mul(worldToLocalMatrix, float4(lightRay.origin, 1)).xyz;
+            float3 localShadingNormal = normalize(mul(worldToLocalMatrix, float4(shadingNormal, 0)).xyz);
+
+            float traversingProbability = 1.0f / numParentObjects;
+    
+            for (int j = 0; j < 32; j++)
+            {
+                if (node.isLeaf)
+                {
+                    //leaf
+                    break;
+                }      
+                //parent
+                LightNode childNodeA = lightNodes[node.index];
+                LightNode childNodeB = lightNodes[node.index + 1];
+            
+                //child node A importance
+                float3 vectorToChildA = childNodeA.center - localOrigin;
+                float sqrDistanceToChildNodeA = dot(vectorToChildA, vectorToChildA);
+                float distanceToChildNodeA = sqrt(sqrDistanceToChildNodeA);
+                float3 directionToChildNodeA = vectorToChildA / distanceToChildNodeA;
+            
+                float childAThetaU = distanceToChildNodeA > childNodeA.boundingSphereRadius ? atan(childNodeA.boundingSphereRadius / distanceToChildNodeA) : 3.14159265;
+            
+                float childATheta = acos(clamp(dot(-directionToChildNodeA, childNodeA.axis), -1.0, 1.0));
+                float childAThetaBar = max(childATheta - childNodeA.thetaO - childAThetaU, 0);
+            
+                float childAImportance = 0;
+                if (childAThetaBar > childNodeA.thetaE)
+                {
+                    childAImportance = 0;
+                }
+                else
+                {
+                    float childAThetaI = max(acos(clamp(dot(localShadingNormal, directionToChildNodeA), -1.0, 1.0)), 0);
+                    float childAThetaIBar = max(childAThetaI - childAThetaU, 0);
+                
+                    childAImportance = max(cos(childAThetaIBar), 0) * max(cos(childAThetaBar), 0) * childNodeA.radiantPower / sqrDistanceToChildNodeA;
+                }
+            
+                //child node B importance
+                float3 vectorToChildB = childNodeB.center - localOrigin;
+                float sqrDistanceToChildNodeB = dot(vectorToChildB, vectorToChildB);
+                float distanceToChildNodeB = sqrt(sqrDistanceToChildNodeB);
+                float3 directionToChildNodeB = vectorToChildB / distanceToChildNodeB;
+            
+                float childBThetaU = distanceToChildNodeB > childNodeB.boundingSphereRadius ? atan(childNodeB.boundingSphereRadius / distanceToChildNodeB) : 3.14159265;
+            
+                float childBTheta = acos(clamp(dot(-directionToChildNodeB, childNodeB.axis), -1.0, 1.0));
+                float childBThetaBar = max(childBTheta - childNodeB.thetaO - childBThetaU, 0);
+
+            
+                float childBImportance = 0;
+                if (childBThetaBar > childNodeB.thetaE)
+                {
+                    childBImportance = 0;
+                }
+                else
+                {
+                    float childBThetaI = acos(clamp(dot(localShadingNormal, directionToChildNodeB), -1.0, 1.0));
+                    float childBThetaIBar = max(childBThetaI - childBThetaU, 0);
+                
+                    childBImportance = max(cos(childBThetaIBar), 0) * max(cos(childBThetaBar), 0) * childNodeB.radiantPower / sqrDistanceToChildNodeB;
+                }
+            
+                float importanceSum = childAImportance + childBImportance;
+                
+                float childAProbability = childAImportance / importanceSum;
+
+                bool chooseChildNodeA = ((binaryPath >> j) & 1u) == 0u; //only works for 1 object
+                if (chooseChildNodeA)
+                {
+                    node = childNodeA;
+                    traversingProbability *= childAProbability;
+                }
+                else
+                {
+                    node = childNodeB;
+                    traversingProbability *= 1 - childAProbability;
+                }
+            }
+            
+            float3 pointA = vertices[triangles[triangleIndex * 3]];
+            float3 pointB = vertices[triangles[triangleIndex * 3 + 1]];
+            float3 pointC = vertices[triangles[triangleIndex * 3 + 2]];
+           
+            float triangleArea = 0.5 * length(cross(pointB - pointA, pointC - pointA));
+            float areaProbability = traversingProbability / triangleArea;
+            float lightPDF = areaProbability / max(dot(v, geoNormal), 0.0001) * minT * minT;
+            float lightPDFSquared = lightPDF * lightPDF;
+
+            float lastMaterialPDFSquared = lastMaterialPDF * lastMaterialPDF;
+            materialRayWeight = lastMaterialPDFSquared / (lastMaterialPDFSquared + lightPDFSquared);
+        }
+        
+        //ray.radiance += ray.throughput * material.emissionColor * relativeLightSourceEmission * materialRayWeight * material.relativeEmissionStrength;
+
+        //ray.radiance += ray.throughput * material.emissionColor * relativeLightSourceEmission * material.relativeEmissionStrength * materialRayWeight;
+        ray.radiance += ray.throughput * material.emissionColor * relativeLightSourceEmission * material.relativeEmissionStrength;
+
+        //set radiance type to direct
+        if (i == 0)
+        {
+            ray.radianceType = 0;
+        }
+        
+        return false;
+    }*/
+    
+        
+    if (samplingMethod <= 3)
+    {
+        //upper hemisphere
+        ray.origin += geoNormal * raySurfaceOffset;
+        ray.radianceType = samplingMethod == 3 ? 1 : 2;
+    }
+    else
+    {
+        //lower hemisphere
+        ray.origin -= geoNormal * raySurfaceOffset;
+        ray.radianceType = samplingMethod == 4 ? 2 : 1;
+    }
+
+    //end if num max non transparent bounce reached
+    if (nonTransparentIndex >= numMaxRayBounces - 1)
+        return false;
+    
+    ray.direction = l;
+    //update throughput
+    if (any(isinf(materialPDF)))
+    {
+        return false;
+    }
+
+    ray.throughput *= BSDF(shadingNormal, v, l, material) * abs(dot(l, shadingNormal)) / materialPDF;
+    
+    nonTransparentIndex++;
+    
+     //roussian roulette
+    float maxThroughput = max(ray.throughput.x, max(ray.throughput.y, ray.throughput.z));
+    float survivalProbability = max(maxThroughput, minSurvivalProbability);
+    if (RandomFloat(seedState) > survivalProbability)
+        return false;
+            
+    ray.throughput /= survivalProbability;
+   
+    return true;
+}
+
+float3 TraceRay(inout Ray ray, inout uint seedState, out int triTests, out int boxTests, uint2 id, out float3 baseColor)
+{
+    triTests = 0;
+    boxTests = 0;
+    
+    float minT = 0;
+    int nearestTriangleIndex = 0;
+    float3 barycentricCoordinates = float3(0, 0, 0);
+    int objectIndex = 0;
+    
+    float lastMaterialPDF = 1;
+   
+    float2 uv = float2(0, 0);
+    
+    baseColor = float3(1, 1, 1);
+    
+    float materialPDF = 0;
+
+    //iterate ray
+    int nonTransparentIndex = 0;
+    [loop]
+    for (int i = 0; i < numMaxTransparentRayBounces; i++)
+    {
+         //intersect scene
+        bool hitMesh = IntersectScene(ray, minT, nearestTriangleIndex, barycentricCoordinates, triTests, boxTests, objectIndex, 0, 0);
+        
+        if (hitMesh)
+        {
+            //triangle hit
+            //smooth normal
+            float3 BVHNormal = normalize(normals[triangles[3 * nearestTriangleIndex]] * barycentricCoordinates.z 
+            + normals[triangles[3 * nearestTriangleIndex + 1]] * barycentricCoordinates.x 
+            + normals[triangles[3 * nearestTriangleIndex + 2]] * barycentricCoordinates.y);
+            float3 normal = normalize(mul(float4(BVHNormal, 0), objects[objectIndex].worldToLocalMatrix).xyz);
+          
+            //fog
+            if (fog && i < 2)
+            {
+                float fogRayMinT = 0;
+                int nearestTriangleIndex1 = -1;
+                float3 barycentricCoordinates1 = float3(0, 0, 0);
+                int triTests1 = 0;
+                int boxTests1 = 0;
+                int objectIndex1 = 0;
+                Ray fogRay;
+                fogRay.direction = SampleHenyeyGreenstein(ray.direction, seedState);
+                float henyeyGreensteinPDF = HenyeyGreensteinPDF(ray.direction, fogRay.direction);
+                float randomDistance = RandomFloat(seedState) * minT;
+                fogRay.origin = ray.origin + randomDistance * ray.direction;
+                fogRay.throughput = ray.throughput;
+                fogRay.radiance = ray.radiance;
+                fogRay.radianceType = ray.radianceType;
+                bool hitScene = IntersectScene(fogRay, fogRayMinT, nearestTriangleIndex1, barycentricCoordinates1, triTests1, boxTests1, objectIndex1, 1, 0);
+                if (!hitScene)
+                {
+                    float3 skyboxColor = GetSkyboxColor(fogRay);
+                    float3 transmission = exp(-(fogExtinction + fogInScattering) * randomDistance);
+                    float3 scatteringWeight = fogInScattering / (fogExtinction + fogInScattering);
+                    ray.radiance += ray.throughput * (1 - transmission) * scatteringWeight * skyboxColor;
+                    ray.throughput *= transmission;
+                }
+                else
+                {
+                    float3 transmission = exp(-(fogExtinction + fogInScattering) * randomDistance);
+                    ray.throughput *= transmission;
+                }
+                //outside
+                //float3 transmission = exp(-fogExtinction * minT);
+                //ray.radiance += ray.throughput * (1 - transmission) * fogInScattering;
+                //ray.throughput *= transmission;
+            }
+            //modify ray
+            ray.origin += minT * ray.direction; //modify position
+
+            bool continueRay = BounceRay(ray, nearestTriangleIndex, normal, barycentricCoordinates, seedState, i, triTests, uv, minT, nonTransparentIndex, objectIndex, baseColor, id, materialPDF, lastMaterialPDF); //modify direction
+            lastMaterialPDF = materialPDF;
+            
+            if (!continueRay)
+            {
+                //safety clamp
+                if (any(isinf(ray.radiance)) || any(isnan(ray.radiance)))
+                {
+                    ray.radiance = float3(0.0f, 0.0f, 0.0f);
+                }
+                return ray.radiance;
+            }
+        }
+        else
+        {
+            if (ground)
+            {
+                //no triangle hit
+                if (ray.direction.y < 0)
+                {
+                    float t = -ray.origin.y / ray.direction.y;
+                    //set normal & depth texture
+                    if (i == 0)
+                    {
+                        normalTexture[id.xy] = float4(0, 1, 0, 0);
+                        depthTexture[id.xy] = t;
+                        roughnessTexture[id.xy] = 1;
+                        specularTexture[id.xy] = float4(0, 0, 0, 0);
+                        
+                        //set radiance type to diffuse
+                        ray.radianceType = 1;
+                    }
+
+                    //ground
+                    ray.origin += ray.direction * t + float3(0, raySurfaceOffset, 0);
+                    float3 l = SampleHemisphereCosine(float3(0, 1, 0), seedState);
+                    
+                    //ray.throughput *= dot(-ray.direction, l);
+                    ray.direction = l;
+                    ray.radiance += ray.throughput * GetSkyboxColor(ray);
+                    return ray.radiance;
+                }
+                else
+                {
+                    ray.radiance += ray.throughput * GetSkyboxColor(ray);
+                
+                    //safety clamp
+                    if (any(isinf(ray.radiance)) || any(isnan(ray.radiance)))
+                    {
+                        ray.radiance = float3(0.0f, 0.0f, 0.0f);
+                    }
+                    return ray.radiance;
+                }
+            }
+            else
+            {
+                //skybox
+                //set normal & depth texture
+                if (i == 0)
+                {
+                    normalTexture[id.xy] = float4(0, 1, 0, 0);
+                    depthTexture[id.xy] = 99999;
+                    roughnessTexture[id.xy] = 0;
+                    specularTexture[id.xy] = float4(0, 0, 0, 0);
+                    
+                    //set radiance type to direct
+                    ray.radianceType = 0;
+                }
+                if (i == 0 || !skyboxRays)
+                {
+                    ray.radiance += ray.throughput * GetSkyboxColor(ray);
+                }
+                else
+                {
+                    float materialPDFSquared = materialPDF * materialPDF; 
+                    
+                    float phi = atan2(ray.direction.x, ray.direction.z) + skyboxRotation;
+                    float theta = acos(ray.direction.y);
+                
+                    float2 skyboxUV = float2(frac(phi * 0.15915494309f + 0.5), 1 - theta * 0.31830988618f);
+                    
+                    float skyboxPDFSquared = 0;
+                    if (skyboxRays)
+                    {
+                        float skyboxPDF = solidAnglePDF[int2(skyboxUV * textureResolutions.zw)];
+                        skyboxPDFSquared = skyboxPDF * skyboxPDF;
+                    }
+
+                    float materialRayWeight = materialPDFSquared / (materialPDFSquared + skyboxPDFSquared);
+                    ray.radiance += ray.throughput * GetSkyboxColor(ray) * materialRayWeight;
+                    //ray.radiance += ray.throughput * GetSkyboxColor(ray);
+                }
+             
+                //safety clamp
+                if (any(isinf(ray.radiance)) || any(isnan(ray.radiance))) 
+                {
+                    ray.radiance = float3(0.0f, 0.0f, 0.0f);
+                }
+                return ray.radiance;
+            }
+        }
+    }
+    //safety clamp
+    if (any(isinf(ray.radiance)) || any(isnan(ray.radiance)))
+    {
+        ray.radiance = float3(0.0f, 0.0f, 0.0f);
+    }
+
+    return ray.radiance;
+}
+[numthreads(8,8,1)]
+void Render (uint3 id : SV_DispatchThreadID)
+{   
+    int triTests = 0;
+    int boxTests = 0;
+    //get dimensions
+    float screenWidth = textureResolutions.x;
+    float screenHeight = textureResolutions.y;
+ 
+    
+    float2 uv = (float2(id.xy) + pixelOffset) / float2(screenWidth, screenHeight);
+    
+    uint seedState = id.x + id.y * 10000u + sampleIndex * 1000000u;
+    
+    //pathtracing
+    float3 baseColor;
+    
+    Ray ray = CreateCameraRay(uv, seedState);
+    
+    float3 newRadiance = TraceRay(ray, seedState, triTests, boxTests, id.xy, baseColor);
+
+    //visualize intersection tests
+    if (viewMode == 9)
+    {
+        directRadianceTexture[id.xy] = float4(float(triTests) * 0.0025f, float(boxTests) * 0.001f, 0, 0);
+        return;  
+    }
+    
+    if (any(isinf(newRadiance)))
+    {
+        newRadiance = float3(0.2, 0.2, 0.2);
+    }
+    
+    float3 accumulatedRadiance;
+    //samples
+    if (sampleIndex == 0)
+    {
+        diffuseRadianceTexture[id.xy] = float4(0, 0, 0, 0);
+        directRadianceTexture[id.xy] = float4(0, 0, 0, 0);
+        specularRadianceTexture[id.xy] = float4(0, 0, 0, 0);
+        baseColorTexture[id.xy] = float4(0, 0, 0, 0);
+        
+        for (int i = 0; i < numSamplesPerFrame; i++)
+        {
+            if (i == 0)
+            {
+                //start again
+                ray.radianceType = 2;
+                accumulatedRadiance = newRadiance;
+                if (ray.radianceType == 1)
+                {
+                    diffuseRadianceTexture[id.xy] = float4(accumulatedRadiance / (baseColor + 0.001), 0);
+                    
+                    baseColorTexture[id.xy] = float4(baseColor, 0);
+                }
+                else if (ray.radianceType == 0)
+                {
+                    directRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+                }
+                else
+                {
+                    specularRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+                }
+            }
+            else
+            {
+                ray = CreateCameraRay(uv, seedState);
+                seedState += i * 10;
+                newRadiance = TraceRay(ray, seedState, triTests, boxTests, id.xy, baseColor);
+                
+                if (any(isinf(newRadiance)))
+                {
+                    newRadiance = float3(0.2, 0.2, 0.2);
+                }
+                
+                //continue averaging
+                ray.radianceType = 2;
+                if (ray.radianceType == 1)
+                {
+                    float3 accumulatedBaseColor = baseColorTexture[id.xy].xyz;
+                    baseColorTexture[id.xy] = float4(accumulatedBaseColor + (baseColor + 0.001f - accumulatedBaseColor) / (i + 1), 0);
+                    
+                    accumulatedRadiance = diffuseRadianceTexture[id.xy].xyz;
+                    accumulatedRadiance += (newRadiance / (baseColor + 0.001f) - accumulatedRadiance) / (i + 1);
+                    diffuseRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+                }
+                else if (ray.radianceType == 0)
+                {
+                    accumulatedRadiance = directRadianceTexture[id.xy].xyz;
+                    accumulatedRadiance += (newRadiance - accumulatedRadiance) / (i + 1);
+                    directRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+                }
+                else
+                {
+                    accumulatedRadiance = specularRadianceTexture[id.xy].xyz;
+                    accumulatedRadiance += (newRadiance - accumulatedRadiance) / (i + 1);
+                    specularRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+                }
+            }
+        }
+    }
+    else
+    {
+        ray.radianceType = 2;
+        //continue averaging
+        if (ray.radianceType == 1)
+        {
+            float3 accumulatedBaseColor = baseColorTexture[id.xy].xyz;
+            baseColorTexture[id.xy] = float4(accumulatedBaseColor + (baseColor + 0.001f - accumulatedBaseColor) / (sampleIndex + 1), 0);
+            
+            accumulatedRadiance = diffuseRadianceTexture[id.xy].xyz;
+            accumulatedRadiance += (newRadiance / (baseColor + 0.001f) - accumulatedRadiance) / (sampleIndex + 1);
+            diffuseRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+        }
+        else if (ray.radianceType == 0)
+        {
+            accumulatedRadiance = directRadianceTexture[id.xy].xyz;
+            accumulatedRadiance += (newRadiance - accumulatedRadiance) / (sampleIndex + 1);
+            directRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+        }
+        else
+        {
+            accumulatedRadiance = specularRadianceTexture[id.xy].xyz;
+            accumulatedRadiance += (newRadiance - accumulatedRadiance) / (sampleIndex + 1);
+            specularRadianceTexture[id.xy] = float4(accumulatedRadiance, 0);
+        }
+    }
+}

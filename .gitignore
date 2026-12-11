@@ -1,3 +1,19 @@
+#custom folders
+/Assets/HDR Textures/
+/Assets/Images/
+/Assets/NaughtyAttributes/
+/Assets/Precomputing/
+/Assets/Recordings/
+/Assets/Renderings/
+
+#objects
+/Assets/Objects/**
+!Assets/Objects/*/
+!Assets/Objects/*/Settings/
+!Assets/Objects/*/Settings/**
+!Assets/Objects/*/MaterialAttributes/
+!Assets/Objects/*/MaterialAttributes/**
+
 # This .gitignore file should be placed at the root of your Unity project directory
 #
 # Get latest from https://github.com/github/gitignore/blob/main/Unity.gitignore

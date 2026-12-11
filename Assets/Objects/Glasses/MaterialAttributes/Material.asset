@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 993525f5b1a271043b50318b2c33c4fe, type: 3}
+  m_Name: Material
+  m_EditorClassIdentifier: Assembly-CSharp::MaterialAttribute
+  roughnessMap: {fileID: 0}
+  specular: 0.04
+  specularMap: {fileID: 0}
+  transparency: 0.92
+  indexOfRefraction: 1.5
+  absorption: {x: 0.65, y: 0.2, z: 0.06}

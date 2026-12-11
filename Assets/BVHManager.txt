@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using UnityEditor;
+using UnityEngine;
+
+static public class BVHManager
+{
+    /*static public List<Node> nodes = new();
+
+    static public BVHTriangle[] BVHTriangles;
+
+    static public int[] triangleIndices;
+
+    static public int numSAHTestsPerAxisDepth2;
+    static public int numSAHTestsPerAxisDepth5;
+    static public int numSAHTestsPerAxisDepth10;
+    static public int numSAHTestsPerAxisDepth15;
+    static public int numSAHTestsPerAxisRest;
+    static public float boxIntersectionCost;
+
+    static public void ComputeBVH(Vector3[] vertices, int[] triangles)
+    {
+        nodes.Clear();
+
+        ComputeBVHTriangles(vertices, triangles);
+
+        //create triangle indices array
+        triangleIndices = new int[triangles.Length / 3];
+        for(int i = 0; i < triangles.Length / 3; i++)
+        {
+            triangleIndices[i] = i;
+        }
+
+        //create root bounding box
+        BoundingBox bounds = new();
+
+        foreach (Vector3 vertex in vertices)
+        {
+            bounds.GrowToInclude(vertex);
+        }
+
+        //create root node
+        Node root = new Node() { boundingBox = bounds, triangleIndex = 0, triangleCount = triangles.Length / 3, depth = 0};
+        nodes.Add(root);
+        Split(root, 1);
+
+        EditorUtility.ClearProgressBar();
+    }
+    static public void ComputeBVHTriangles(Vector3[] vertices, int[] triangles)
+    {
+        BVHTriangles = new BVHTriangle[triangles.Length / 3];
+
+        for (int i = 0; i < triangles.Length / 3; i++)
+        {
+            Vector3 a = vertices[triangles[3 * i + 0]];
+            Vector3 b = vertices[triangles[3 * i + 1]];
+            Vector3 c = vertices[triangles[3 * i + 2]];
+
+            BVHTriangles[i] = new BVHTriangle(a, b, c);
+        }
+    }
+    static public void Split(Node parent, int depth)
+    {
+        //choose split axis & position
+        float noSplitCost = parent.triangleCount;
+        float halfParentArea = parent.boundingBox.Size.x * (parent.boundingBox.Size.y + parent.boundingBox.Size.z) + parent.boundingBox.Size.y * parent.boundingBox.Size.z;
+        (int splitAxis, float splitPos, float halfSemiCost) = ChooseSplit(parent);
+        float cost = halfSemiCost / halfParentArea + boxIntersectionCost;
+        if (cost >= noSplitCost) return;
+
+        //create child nodes & store index in parent
+        Node childA = new() { triangleIndex = parent.triangleIndex, depth = depth};
+        Node childB = new() { triangleIndex = parent.triangleIndex, depth = depth};
+
+        for(int i = parent.triangleIndex; i < parent.triangleIndex + parent.triangleCount; i++)
+        {
+            bool isSideA = BVHTriangles[i].centre[splitAxis] < splitPos;
+            Node child = isSideA ? childA : childB;
+            child.boundingBox.GrowToInclude(BVHTriangles[i]);
+            child.triangleCount++;
+
+            if (isSideA)
+            {
+                int swap = child.triangleIndex + child.triangleCount - 1;
+                (BVHTriangles[i], BVHTriangles[swap]) = (BVHTriangles[swap], BVHTriangles[i]);
+
+                (triangleIndices[i], triangleIndices[swap]) = (triangleIndices[swap], triangleIndices[i]);
+
+                childB.triangleIndex++;
+            }
+        }
+
+        EditorUtility.DisplayProgressBar("BVH Log", $"Created node number {nodes.Count} with depth {parent.depth}", nodes.Count);
+
+        if (childA.triangleCount > 0 && childB.triangleCount > 0)
+        {
+            parent.childAIndex = nodes.Count;
+            nodes.Add(childA);
+            nodes.Add(childB);
+            Split(childA, depth + 1);
+            Split(childB, depth + 1);
+        }
+    }
+    static (int axis, float pos, float cost) ChooseSplit(Node node)
+    {
+        float bestCost = float.MaxValue;
+        float bestPos = 0;
+        int bestAxis = 0;
+
+        for (int axis = 0; axis < 3; axis++)
+        {
+            float boundsStart = node.boundingBox.minBound[axis];
+            float boundsEnd = node.boundingBox.maxBound[axis];
+
+            int numSAHTestsPerAxis = 0;
+            if (node.depth > 15)
+            {
+                numSAHTestsPerAxis = numSAHTestsPerAxisRest;
+            }
+            else if (node.depth > 10)
+            {
+                numSAHTestsPerAxis = numSAHTestsPerAxisDepth15;
+            } else if (node.depth > 5)
+            {
+                numSAHTestsPerAxis = numSAHTestsPerAxisDepth10;
+            }
+            else if (node.depth > 2)
+            {
+                numSAHTestsPerAxis = numSAHTestsPerAxisDepth5;
+            }
+            else
+            {
+                numSAHTestsPerAxis = numSAHTestsPerAxisDepth2;
+            }
+            for (int i = 0; i < numSAHTestsPerAxis; i++)
+            {
+                float splitT = (i + 1) / (numSAHTestsPerAxis + 1f);
+                //interpolation
+                float pos = boundsStart + (boundsEnd - boundsStart) * splitT;
+                float cost = EvaluateSplit(node, axis, pos);
+
+                if (cost < bestCost)
+                {
+                    bestCost = cost;
+                    bestPos = pos;
+                    bestAxis = axis;
+                }
+            }
+        }
+
+        return (bestAxis, bestPos, bestCost);
+    }
+    static float EvaluateSplit(Node node, int axis, float pos)
+    {
+        BoundingBox boundsA = new();
+        BoundingBox boundsB = new();
+        int numInA = 0;
+        int numInB = 0;
+
+        for (int i = node.triangleIndex; i < node.triangleIndex + node.triangleCount; i++)
+        {
+            BVHTriangle tri = BVHTriangles[i];
+
+            if (tri.centre[axis] < pos)
+            {
+                boundsA.GrowToInclude(tri);
+                numInA++;
+            }
+            else
+            {
+                boundsB.GrowToInclude(tri);
+                numInB++;
+            }
+        }
+        return NodeCost(boundsA.Size, numInA) + NodeCost(boundsB.Size, numInB);
+    }
+    static float NodeCost(Vector3 size, int triangleCount)
+    {
+        float halfChildArea = size.x * (size.y + size.z) + size.y * size.z;
+        return halfChildArea * triangleCount;
+    }*/
+}

@@ -1,0 +1,175 @@
+using UnityEngine;
+using NaughtyAttributes;
+
+public enum ViewMode
+{
+    PathTracing,
+    BaseColor,
+    DiffuseRadiance,
+    SpecularRadiance,
+    DirectRadiance,
+    Normal,
+    Depth,
+    Roughness,
+    Specular
+}
+[CreateAssetMenu(fileName = "MainSettings", menuName = "Simulation/MainSettings")]
+public class MainSettings : ScriptableObject
+{
+    //post processing
+    [Foldout("Post processing")]
+    public ViewMode viewMode;
+    [Foldout("Post processing")]
+    public bool accumulateFrames;
+    [Foldout("Post processing")]
+    public bool antiAliasing;
+    [Foldout("Post processing")]
+    public int numSamplesPerFrame;
+    [Foldout("Post processing")]
+    public float brightness;
+    [Foldout("Post processing")]
+    public int numMaxRayBounces;
+    [Foldout("Post processing")]
+    public float maxLuminance;
+
+    //scene
+    [Foldout("Scene")]
+    public bool ground;
+    [Foldout("Scene")]
+    public bool fog;
+    [Foldout("Scene")]
+    public Vector3 fogExtinction;
+    [Foldout("Scene")]
+    public Vector3 fogInScattering;
+
+    [Foldout("Materials")]
+    public bool normalMapping;
+    [Foldout("Materials")]
+    public int numMaxTransparentRayBounces;
+    [Foldout("Materials")]
+    public ResolutionId maxBaseColorMapResolution;
+    [Foldout("Materials")]
+    public ResolutionId maxSpecularMapResolution;
+    [Foldout("Materials")]
+    public ResolutionId maxEmissionMapResolution;
+    [Foldout("Materials")]
+    public ResolutionId maxNormalMapResolution;
+
+    //skybox
+    [Foldout("Light Sources")]
+    public Texture2D skyboxTexture;
+    [Foldout("Light Sources")]
+    public float relativeSkyboxIntensity;
+    [Foldout("Light Sources")]
+    public bool skyboxRays;
+    [Foldout("Light Sources")]
+    public float skyboxRotation;
+    [Foldout("Light Sources")]
+    public int numMaxSkyboxRays;
+    [Foldout("Light Sources")]
+    public float relativeLightSourceEmission;
+    [Foldout("Light Sources")]
+    public bool lightRays;
+    [Foldout("Light Sources")]
+    public float maxLightSourceDistance;
+    [Foldout("Light Sources")]
+    public int numMaxLightRays;
+    [Foldout("Light Sources")]
+    public int numRandomTriangleSearches;
+
+    //denoising filter
+    [Foldout("Denoising Filter")]
+    public bool denoisingFilter;
+    [Foldout("Denoising Filter")]
+    [Range(1, 5)]
+    public int diffuseNumIterations;
+    [Foldout("Denoising Filter")]
+    public float diffuseNormalSigma;
+    [Foldout("Denoising Filter")]
+    public float diffuseDepthSigma;
+    [Foldout("Denoising Filter")]
+    public float diffuseLuminanceSigma;
+    [Foldout("Denoising Filter")]
+    public float diffuseRoughnessSigma;
+    [Foldout("Denoising Filter")]
+    [Range(1, 5)]
+    public int specularNumIterations;
+    [Foldout("Denoising Filter")]
+    public float specularNormalSigma;
+    [Foldout("Denoising Filter")]
+    public float specularDepthSigma;
+    [Foldout("Denoising Filter")]
+    public float specularLuminanceSigma;
+    [Foldout("Denoising Filter")]
+    public float specularRoughnessSigma;
+    [Foldout("Denoising Filter")]
+    public float specularBlurSigma;
+
+    //light perception
+    [Foldout("Light Perception")]
+    public bool toneMapping;
+    [Foldout("Light Perception")]
+    public bool bloom;
+    [Foldout("Light Perception")]
+    public float bloomIntensity;
+    [Foldout("Light Perception")]
+    public float bloomThreshold;
+    [Foldout("Light Perception")]
+    public float bloomThresholdSoftness;
+    [Foldout("Light Perception")]
+    public float numBloomIterations;
+
+    //camera effects
+    [Foldout("Camera Effects")]
+    public bool depthOfField;
+    [Foldout("Camera Effects")]
+    public float focusDistance;
+    [Foldout("Camera Effects")]
+    public float defocusStrength;
+    [Foldout("Camera Effects")]
+    public bool chromaticAberration;
+    [Foldout("Camera Effects")]
+    public float chromaticAberrationStrength;
+    [Foldout("Camera Effects")]
+    public int numChromaticAberrationSamples;
+    [Foldout("Camera Effects")]
+    public bool vignette;
+    [Foldout("Camera Effects")]
+    public float vignetteIntensity;
+    [Foldout("Camera Effects")]
+    public float vignetteRadius;
+    [Foldout("Camera Effects")]
+    public float vignetteSoftness;
+
+    //movement
+    [Foldout("Movement")]
+    public float movementSpeed;
+    [Foldout("Movement")]
+    public float sprintMultiplier;
+    [Foldout("Movement")]
+    public float mouseSensitivity;
+    [Foldout("Movement")]
+    public float maxPitch;
+    [Foldout("Movement")]
+    public Vector3 initialPosition;
+    [Foldout("Movement")]
+    public Vector2 initialRotation;
+
+    //debug
+    [Foldout("Debug")]
+    public float debugFloat1;
+    [Foldout("Debug")]
+    public float debugFloat2;
+    [Foldout("Debug")]
+    public float debugFloat3;
+    [Foldout("Debug")]
+    public float debugFloat4;
+    [Foldout("Debug")]
+    public int debugInt1;
+    [Foldout("Debug")]
+    public int debugInt2;
+    [Foldout("Debug")]
+    public Vector3 debugVector1;
+    [Foldout("Debug")]
+    public Vector3 debugVector2;
+}

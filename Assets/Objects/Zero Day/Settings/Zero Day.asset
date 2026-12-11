@@ -1,0 +1,163 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1fb4cad0914a6294586b0434fe7f4ff6, type: 3}
+  m_Name: Zero Day
+  m_EditorClassIdentifier: Assembly-CSharp::AdvancedSettings
+  accumulateFrames: 1
+  antiAliasing: 0
+  numSamplesPerFrame: 1
+  numMaxRayBounces: 2
+  rayBounceSettings:
+  - rid: 6740288334352351481
+  - rid: 6740288357377245254
+  - rid: 5381844469894086892
+  - rid: 5381844541655220287
+  - rid: 1029597385587687660
+  - rid: 1029597429037793349
+  - rid: 1029597429037793360
+  updateObjects: 0
+  cycleTime: 0
+  ground: 0
+  fog: 0
+  fogExtinction: {x: 0.0001, y: 0.0001, z: 0.0001}
+  fogInScattering: {x: 1, y: 1, z: 1}
+  updateMaterials: 0
+  normalMapping: 1
+  normalMappingStrength: 2
+  clearCoats: 1
+  sheen: 1
+  transparentMedia: 1
+  numMaxTransparentRayBounces: 5
+  thinSurfaces: 1
+  chlorophyllTint: {x: 0.5, y: 0.5, z: 1.5}
+  raySurfaceOffset: 0.001
+  maxNormalMapResolution: 5
+  maxDisplacementMapResolution: 0
+  maxBaseSpecularColorMapResolution: 5
+  maxBaseDiffuseColorMapResolution: 6
+  maxEmissionColorMapResolution: 5
+  skyboxTexture: {fileID: 2800000, guid: b35a367d9277ef64ca9af1cab8206fd8, type: 3}
+  relativeSkyboxIntensity: 0.5
+  skyboxRotation: 38.9
+  skyboxRays: 0
+  relativeLightSourceEmission: 10000
+  lightRays: 1
+  fireFlyFilter: 0
+  minFireFlyLuminance: 0.1
+  maxLuminanceDivergence: 1
+  temporalFilter: 0
+  minDepthDifference: 30
+  diffuseAlpha: 0.05
+  specularAlpha: 0.1
+  spatialFilter: 0
+  diffuseNumIterations: 3
+  diffusePixelRange: 1
+  diffuseNormalSigma: 15
+  diffuseDepthSigma: 150
+  diffuseLuminanceSigma: 0.4
+  diffuseFireFlyLuminanceSigma: 155
+  diffuseRoughnessSigma: 0.05
+  specularNumIterations: 0
+  specularPixelRange: 1
+  specularNormalSigma: 15
+  specularDepthSigma: 150
+  specularLuminanceSigma: 0.4
+  specularFireFlyLuminanceSigma: 150
+  specularRoughnessSigma: 1
+  specularBlurSigma: 1
+  brightness: 1
+  toneMapping: 1
+  bloom1: 1
+  bloomIntensity1: 0.001
+  bloomThreshold1: 0.5
+  bloomThresholdSoftness1: 0.5
+  numBloomIterations1: 8
+  bloom2: 1
+  bloomIntensity2: 0.001
+  bloomThreshold2: 0.5
+  bloomThresholdSoftness2: 0.5
+  numBloomIterations2: 3
+  depthOfField: 0
+  focusDistance: 0.63
+  defocusStrength: 0.2
+  chromaticAberration: 1
+  chromaticAberrationStrength: 0.003
+  numChromaticAberrationSamples: 5
+  vignette: 1
+  vignetteIntensity: 0.45
+  vignetteRadius: 0.9
+  vignetteSoftness: 0.3
+  movementSpeed: 1
+  sprintMultiplier: 4
+  mouseSensitivity: 0.7
+  maxPitch: 89
+  initialPosition: {x: 0.87408465, y: 1.0931576, z: -2.8146722}
+  initialRotation: {x: 13.4000635, y: 333.00333}
+  references:
+    version: 2
+    RefIds:
+    - rid: 1029597385587687660
+      type: {class: RayBounceSettings, ns: , asm: Assembly-CSharp}
+      data:
+        numSkyboxRays: 1
+        numLightRays: 1
+        minLuminance: 0
+        minLuminanceProbability: 0
+        maxLuminance: 500
+    - rid: 1029597429037793349
+      type: {class: RayBounceSettings, ns: , asm: Assembly-CSharp}
+      data:
+        numSkyboxRays: 1
+        numLightRays: 1
+        minLuminance: 0
+        minLuminanceProbability: 0
+        maxLuminance: 500
+    - rid: 1029597429037793360
+      type: {class: RayBounceSettings, ns: , asm: Assembly-CSharp}
+      data:
+        numSkyboxRays: 1
+        numLightRays: 1
+        minLuminance: 0
+        minLuminanceProbability: 0
+        maxLuminance: 500
+    - rid: 5381844469894086892
+      type: {class: RayBounceSettings, ns: , asm: Assembly-CSharp}
+      data:
+        numSkyboxRays: 1
+        numLightRays: 1
+        minLuminance: 0.002
+        minLuminanceProbability: 0.9
+        maxLuminance: 10
+    - rid: 5381844541655220287
+      type: {class: RayBounceSettings, ns: , asm: Assembly-CSharp}
+      data:
+        numSkyboxRays: 1
+        numLightRays: 1
+        minLuminance: 0.002
+        minLuminanceProbability: 0.9
+        maxLuminance: 10
+    - rid: 6740288334352351481
+      type: {class: RayBounceSettings, ns: , asm: Assembly-CSharp}
+      data:
+        numSkyboxRays: 1
+        numLightRays: 1
+        minLuminance: 0.002
+        minLuminanceProbability: 0.9
+        maxLuminance: 500
+    - rid: 6740288357377245254
+      type: {class: RayBounceSettings, ns: , asm: Assembly-CSharp}
+      data:
+        numSkyboxRays: 1
+        numLightRays: 1
+        minLuminance: 0.002
+        minLuminanceProbability: 0.9
+        maxLuminance: 500
