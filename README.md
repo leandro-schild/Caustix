@@ -58,8 +58,7 @@ Caustix utilizes Unity's Compute- and Image Effect Shaders and is written from s
 - **Diffuse BRDF:** [Burley (2015)] Physically-Based Shading at Disney (SIGGRAPH Course Notes). [PDF](https://media.disneyanimation.com/uploads/production/publication_asset/48/asset/s2012_pbs_disney_brdf_notes_v3.pdf)
 - **Spatial Filter:** [Dammertz, H., Sewtz, J., Hanika, H., & Lensch, H. P. A. (2010)]: Edge-Avoiding À-Trous Wavelet Transform for fast Global Illumination Filtering (High-Performance Graphics / HPG 2010). [PDF](https://jo.dreggn.org/home/2010_atrous.pdf)
 
-The Scenes presented in the Images can be found here: 
-https://casual-effects.com/data/
+The Scenes presented in the Images can be found here: https://casual-effects.com/data/
 
 
 ## License
