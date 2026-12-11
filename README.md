@@ -51,6 +51,7 @@ Caustix is written from scratch using Unity Compute and Image Effect shaders.
 
 Test scenes shown in the gallery are sourced from the [McGuire Computer Graphics Archive](https://casual-effects.com/data/).
 
+**Papers:**
 - **Light Tree:** Estevez, A., & Kulla, C. (2018). *Importance Sampling of Many Lights with Adaptive Tree Splitting*. [PDF](https://fpsunflower.github.io/ckulla/data/many-lights-hpg2018.pdf)
 - **Ray-Triangle Intersection:** Möller, T., & Trumbore, B. (1997). *Fast, Minimum Storage Ray-Triangle Intersection*. *Journal of Graphics Tools*. [PDF](https://dl.acm.org/doi/epdf/10.1145/1198555.1198746)
 - **Multiple Importance Sampling:** Veach, E., & Guibas, L. J. (1995). *Optimally Combining Sampling Techniques for Monte Carlo Rendering*. [PDF](https://www.cs.jhu.edu/~misha/ReadingSeminar/Papers/Veach95.pdf)
