@@ -3,7 +3,8 @@
 <p align="center">
 	<img src="Images/Sponza Render 3.png" alt="Caustix Render" width="100%" />
 
-**Caustix** is a high-performance GPU path tracer built for physically based global illumination, physically based materials, and providing of cinematic images.
+**Caustix** is a high-performance GPU path tracer built for physically based global illumination, physically based materials, and providing of cinematic images. 
+Caustix utilizes Unity's Compute- and Image Effect Shaders and is written from scratch.
 
 > **Note:** Currently in active development (WIP) — the latest build may and will occasionally crash
 
@@ -12,7 +13,7 @@
 - Unidirectional Path Tracing
 - Disney-inspired principled BSDF:
 - Light Tree
-- Skybox Sampling
+- Image-based lighting
 - Simple Fog
 - Multiple Importance Sampling (partially)
 - Spline Camera Path Rendering
@@ -28,6 +29,7 @@
 - Generalized Participating Media
 - Generalized Subsurface Scattering 
 - Fixing Spatiotemporal Filter
+- Two-Level BVH
 - Making Caustix User-friendly
 - Expanding Documentation
 
@@ -55,6 +57,10 @@
 - **BSDF:** [Burley (2015)] Extending the Disney BRDF to a BSDF with Integrated Subsurface Scattering (SIGGRAPH Course Notes). [PDF](https://blog.selfshadow.com/publications/s2015-shading-course/burley/s2015_pbs_disney_bsdf_notes.pdf)
 - **Diffuse BRDF:** [Burley (2015)] Physically-Based Shading at Disney (SIGGRAPH Course Notes). [PDF](https://media.disneyanimation.com/uploads/production/publication_asset/48/asset/s2012_pbs_disney_brdf_notes_v3.pdf)
 - **Spatial Filter:** [Dammertz, H., Sewtz, J., Hanika, H., & Lensch, H. P. A. (2010)]: Edge-Avoiding À-Trous Wavelet Transform for fast Global Illumination Filtering (High-Performance Graphics / HPG 2010). [PDF](https://jo.dreggn.org/home/2010_atrous.pdf)
+
+The Scenes presented in the Images can be found here: 
+https://casual-effects.com/data/
+
 
 ## License
 This project is licensed under MIT license
