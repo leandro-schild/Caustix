@@ -1,14 +1,14 @@
-# Caustix
+# Photera
 
 <p align="center">
   <img src="Images/Sponza%20Render%203.png" alt="Caustix Render" width="100%" />
 </p>
 
-**Caustix** is a high-performance GPU path tracer built for physically based global illumination and materials, aiming to produce cinematic stills and animations.
+**Photera** is a high-performance GPU path tracer built for physically based global illumination and materials, aiming to produce cinematic stills and animations.
 
-Caustix is written from scratch using Unity Compute and Image Effect shaders.
+Photera is written from scratch using Unity Compute and Image Effect shaders.
 
-> **Note:** Caustix is currently in active development (WIP) — the latest build may and will occasionally crash.
+> **Note:** Photera is currently in active development (WIP) — the latest build may and will occasionally crash.
 
 ## Features
 
